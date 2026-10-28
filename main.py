@@ -21,7 +21,7 @@ from qfluentwidgets import (
 
 from app.ui.auth.dang_nhap import CuaSoDangNhap
 from app.ui.employee.tiep_nhan_xe import GiaoDienTiepNhanXe
-
+from app.ui.employee.xu_ly_xe_ra import GiaoDienXuLyXeRa
 
 # Cau hinh 4 tram cua bai xe
 CAU_HINH_TRAM = {
@@ -85,7 +85,7 @@ class CuaSoChinh(QWidget):
 
         self.setWindowTitle("Quản lý bãi giữ xe qua đêm")
         self.resize(1100, 720)
-        self.setMinimumSize(800, 550)
+        self.setMinimumSize(680, 480)
 
         self.tao_giao_dien()
         self.cap_nhat_tram()
@@ -181,6 +181,20 @@ class CuaSoChinh(QWidget):
         bo_cuc.addWidget(
             self.giao_dien_vao, 1
         )
+        
+        # Giao dien nghiep vu tram ra R1, R2
+        self.giao_dien_ra = GiaoDienXuLyXeRa(
+            nguoi_dung=self.nguoi_dung,
+            ma_tram=(
+                self.ma_tram
+                if self.ma_tram in ("R1", "R2")
+                else "R1"
+            ),
+        )
+
+        bo_cuc.addWidget(
+            self.giao_dien_ra, 1
+        )
 
         # TAM THOI CHO GIAO DIEN XE RA
         self.huong_dan = BodyLabel("")
@@ -238,20 +252,24 @@ class CuaSoChinh(QWidget):
             f"{cau_hinh['ten'].upper()}"
         )
 
+        # Khong con hien thi mo ta dai
+        self.huong_dan.hide()
+
         if cau_hinh["huong"] == "Vao":
+            self.giao_dien_ra.hide()
+
             self.giao_dien_vao.dat_tram(
                 self.ma_tram
             )
             self.giao_dien_vao.show()
-            self.huong_dan.hide()
 
         else:
             self.giao_dien_vao.hide()
-            self.huong_dan.setText(
-                "Giao diện xử lý xe ra và thanh toán "
-                "sẽ được tích hợp tiếp theo."
+
+            self.giao_dien_ra.dat_tram(
+                self.ma_tram
             )
-            self.huong_dan.show()
+            self.giao_dien_ra.show()
 
     def dang_xuat(self):
         # Mo lai dang nhap truoc khi dong cua so chinh

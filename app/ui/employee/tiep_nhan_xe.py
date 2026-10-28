@@ -6,6 +6,8 @@ from PyQt6.QtWidgets import (
     QLabel,
     QVBoxLayout,
     QHBoxLayout,
+    QBoxLayout,
+    QScrollArea,
     QComboBox,
     QSizePolicy,
 )
@@ -70,13 +72,42 @@ class GiaoDienTiepNhanXe(QWidget):
         """)
         return the
 
+
     def tao_giao_dien(self):
-        bo_cuc_chinh = QHBoxLayout(self)
-        bo_cuc_chinh.setContentsMargins(0, 0, 0, 0)
-        bo_cuc_chinh.setSpacing(16)
+        # Bo cuc chinh chua vung cuon
+        bo_cuc_goc = QVBoxLayout(self)
+        bo_cuc_goc.setContentsMargins(0, 0, 0, 0)
+        bo_cuc_goc.setSpacing(0)
+
+        self.vung_cuon = QScrollArea()
+        self.vung_cuon.setWidgetResizable(True)
+        self.vung_cuon.setFrameShape(
+            QFrame.Shape.NoFrame
+        )
+        self.vung_cuon.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.vung_cuon.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+        )
+
+        self.noi_dung_cuon = QWidget()
+
+        self.bo_cuc_noi_dung = QBoxLayout(
+            QBoxLayout.Direction.LeftToRight,
+            self.noi_dung_cuon,
+        )
+        self.bo_cuc_noi_dung.setContentsMargins(
+            0, 0, 0, 0
+        )
+        self.bo_cuc_noi_dung.setSpacing(16)
+
+        self.vung_cuon.setWidget(self.noi_dung_cuon)
+        bo_cuc_goc.addWidget(self.vung_cuon)
 
         # -----------------------------------------
         # BEN TRAI: CAMERA
+
         # -----------------------------------------
         the_camera = self.tao_the()
 
@@ -320,9 +351,9 @@ class GiaoDienTiepNhanXe(QWidget):
 
         bo_cuc_thao_tac.addStretch()
 
-        bo_cuc_chinh.addWidget(the_camera, 6)
-        bo_cuc_chinh.addWidget(the_thao_tac, 5)
 
+        self.bo_cuc_noi_dung.addWidget(the_camera, 6)
+        self.bo_cuc_noi_dung.addWidget(the_thao_tac, 5)
     def hien_thi_thong_bao(
         self, noi_dung, thanh_cong=False
     ):
@@ -485,3 +516,27 @@ class GiaoDienTiepNhanXe(QWidget):
                         )
                     except (ValueError, IndexError):
                         self.nut_tiep_nhan.setEnabled(False)
+
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+
+        if not hasattr(self, "bo_cuc_noi_dung"):
+            return
+
+        # Tu dong thay doi bo cuc theo chieu ngang
+        cua_so_hep = self.width() < 900
+
+        if cua_so_hep:
+            huong = QBoxLayout.Direction.TopToBottom
+        else:
+            huong = QBoxLayout.Direction.LeftToRight
+
+        if self.bo_cuc_noi_dung.direction() != huong:
+            self.bo_cuc_noi_dung.setDirection(huong)
+
+        # Giam chieu cao camera khi xep doc
+        if cua_so_hep:
+            self.khung_camera.setMaximumHeight(250)
+        else:
+            self.khung_camera.setMaximumHeight(16777215)

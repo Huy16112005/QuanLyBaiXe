@@ -1,4 +1,6 @@
 
+import os
+from pathlib import Path
 from uuid import uuid4
 from decimal import Decimal
 
@@ -13,9 +15,114 @@ LOAI_XE_THEO_TRAM_RA = {
     "R2": {"LX02", "LX03", "LX04"},
 }
 
+# Cac giao dien duoc phep xu ly ho so mat the.
+# QL quan ly tat ca loai xe.
+LOAI_XE_THEO_NOI_XU_LY_MAT_THE = {
+    "R1": {"LX01"},
+    "R2": {"LX02", "LX03", "LX04"},
+    "QL": {"LX01", "LX02", "LX03", "LX04"},
+}
 
 class LoiXuLyXeRa(Exception):
     """Loi nghiep vu khi xu ly xe ra."""
+
+def luu_tep_bien_ban(duong_dan_nguon):
+    """
+    Sao chep anh/PDF bien ban vao kho ho so.
+    Tra ve duong dan tuong doi de luu PostgreSQL.
+    """
+
+    nguon = Path(duong_dan_nguon).expanduser()
+
+    if not nguon.is_file():
+        raise LoiXuLyXeRa(
+            "Khong tim thay tep bien ban da chon."
+        )
+
+    # Gioi han 10 MB
+    gioi_han = 10 * 1024 * 1024
+
+    if nguon.stat().st_size > gioi_han:
+        raise LoiXuLyXeRa(
+            "Tep bien ban khong duoc vuot qua 10 MB."
+        )
+
+    duoi_tep = nguon.suffix.lower()
+
+    if duoi_tep not in (".jpg", ".jpeg", ".png", ".pdf"):
+        raise LoiXuLyXeRa(
+            "Chi chap nhan PDF, JPG hoac PNG."
+        )
+
+    # Kiem tra chu ky tep, khong chi dua vao phan mo rong
+    with nguon.open("rb") as tep:
+        dau_tep = tep.read(12)
+
+    if duoi_tep == ".pdf":
+        hop_le = dau_tep.startswith(b"%PDF-")
+    elif duoi_tep == ".png":
+        hop_le = dau_tep.startswith(
+            b"\x89PNG\r\n\x1a\n"
+        )
+    else:
+        hop_le = dau_tep.startswith(b"\xff\xd8\xff")
+
+    if not hop_le:
+        raise LoiXuLyXeRa(
+            "Noi dung tep khong dung dinh dang."
+        )
+
+    # Demo: luu trong thu muc data cua du an.
+    # Thuc te: cau hinh HO_SO_STORAGE_DIR
+    # tro den kho luu tru chung.
+    goc_mac_dinh = (
+        Path(__file__).resolve().parents[2] / "data"
+    )
+
+    goc_luu = Path(
+        os.getenv(
+            "HO_SO_STORAGE_DIR",
+            str(goc_mac_dinh)
+        )
+    ).expanduser()
+
+    thu_muc = goc_luu / "bien_ban_mat_the"
+    thu_muc.mkdir(parents=True, exist_ok=True)
+
+    ten_moi = uuid4().hex + duoi_tep
+
+    tep_dich = thu_muc / ten_moi
+    tep_tam = thu_muc / (ten_moi + ".tmp")
+
+    try:
+        # Tao tep tam, khong ghi de tep co san.
+        with nguon.open("rb") as dau_vao:
+            with tep_tam.open("xb") as dau_ra:
+                tong_byte = 0
+
+                while True:
+                    khoi = dau_vao.read(1024 * 1024)
+
+                    if not khoi:
+                        break
+
+                    tong_byte += len(khoi)
+
+                    if tong_byte > gioi_han:
+                        raise LoiXuLyXeRa(
+                            "Tep vuot qua 10 MB."
+                        )
+
+                    dau_ra.write(khoi)
+
+        # Chi chuyen sang ten chinh khi sao chep xong.
+        os.replace(tep_tam, tep_dich)
+
+    except Exception:
+        tep_tam.unlink(missing_ok=True)
+        raise
+
+    return f"bien_ban_mat_the/{ten_moi}"
 
 
 class CheckoutService:
@@ -73,6 +180,13 @@ class CheckoutService:
                 "Tram nay khong duoc xu ly xe ra."
             )
 
+    @staticmethod
+    def kiem_tra_noi_xu_ly_mat_the(ma_tram):
+        if ma_tram not in LOAI_XE_THEO_NOI_XU_LY_MAT_THE:
+            raise LoiXuLyXeRa(
+                "Giao dien nay khong duoc xu ly mat the."
+            )
+    
     def lay_luot_gui(
         self,
         session,
@@ -393,7 +507,7 @@ class CheckoutService:
         Chua thay doi du lieu co so du lieu.
         """
 
-        self.kiem_tra_tram(ma_tram)
+        self.kiem_tra_noi_xu_ly_mat_the(ma_tram)
 
         bien_so_chuan = self.chuan_hoa_bien_so(
             bien_so.strip()
@@ -410,9 +524,17 @@ class CheckoutService:
             )
 
         with SessionLocal() as session:
-            self.kiem_tra_tai_khoan(
+            tai_khoan = self.kiem_tra_tai_khoan(
                 session, nguoi_dung
             )
+
+            if (
+                ma_tram == "QL"
+                and tai_khoan["VaiTro"] != "QuanLy"
+            ):
+                raise LoiXuLyXeRa(
+                    "Chi quan ly duoc tra cuu ho so mat the."
+                )
 
             cac_luot_gui = session.execute(
                 text("""
@@ -444,7 +566,7 @@ class CheckoutService:
             ).mappings().all()
 
         # Chi hien thi xe thuoc nhom phu trach cua tram
-        loai_xe_cho_phep = LOAI_XE_THEO_TRAM_RA[
+        loai_xe_cho_phep = LOAI_XE_THEO_NOI_XU_LY_MAT_THE[
             ma_tram
         ]
 
@@ -494,7 +616,7 @@ class CheckoutService:
         Xem tien gui va phi mat the.
         Khong sua du lieu PostgreSQL.
         """
-        self.kiem_tra_tram(ma_tram)
+        self.kiem_tra_noi_xu_ly_mat_the(ma_tram)
 
         with SessionLocal() as session:
             tai_khoan = self.kiem_tra_tai_khoan(
@@ -532,7 +654,7 @@ class CheckoutService:
 
             if (
                 xe["MaLoai"]
-                not in LOAI_XE_THEO_TRAM_RA[ma_tram]
+                not in LOAI_XE_THEO_NOI_XU_LY_MAT_THE[ma_tram]
             ):
                 raise LoiXuLyXeRa(
                     "Xe khong thuoc nhom cua tram nay."
@@ -580,12 +702,13 @@ class CheckoutService:
         so_tien_da_thu,
         da_xac_minh_giay_to=False,
         ghi_chu=None,
+        duong_dan_tep=None,
     ):
         """
         Lap bien ban, thanh toan, khoa the mat
         va hoan tat luot gui trong mot giao dich.
         """
-        self.kiem_tra_tram(ma_tram)
+        self.kiem_tra_noi_xu_ly_mat_the(ma_tram)
 
         bien_so_ra = bien_so_ra.strip().upper()
         ho_ten_khach = ho_ten_khach.strip()
@@ -680,7 +803,7 @@ class CheckoutService:
 
             if (
                 xe["MaLoai"]
-                not in LOAI_XE_THEO_TRAM_RA[ma_tram]
+                not in LOAI_XE_THEO_NOI_XU_LY_MAT_THE[ma_tram]
             ):
                 raise LoiXuLyXeRa(
                     "Xe khong thuoc nhom cua tram nay."
@@ -732,7 +855,8 @@ class CheckoutService:
                         "HoTenKhach",
                         "SoCCCD",
                         "SoGiayDangKyXe",
-                        "GhiChu"
+                        "GhiChu",
+                        "DuongDanTep"
                     )
                     VALUES (
                         :ma_bbmt,
@@ -742,7 +866,8 @@ class CheckoutService:
                         :ho_ten,
                         :cccd,
                         :giay_dang_ky,
-                        :ghi_chu
+                        :ghi_chu,
+                        :duong_dan_tep
                     )
                 """),
                 {
@@ -753,6 +878,7 @@ class CheckoutService:
                     "cccd": so_cccd,
                     "giay_dang_ky": so_giay_dang_ky_xe,
                     "ghi_chu": ghi_chu,
+                    "duong_dan_tep": duong_dan_tep,
                 }
             )
 
@@ -840,3 +966,92 @@ class CheckoutService:
             "TrangThaiLuot": "DaRa",
             "TrangThaiThe": "Mat",
         }
+    
+    
+    def xac_nhan_mat_the_voi_tep(
+        self,
+        nguoi_dung,
+        ma_tram,
+        ma_luot,
+        bien_so_ra,
+        ho_ten_khach,
+        so_cccd,
+        so_giay_dang_ky_xe,
+        so_tien_da_thu,
+        duong_dan_nguon,
+        da_xac_minh_giay_to=False,
+        ghi_chu=None,
+    ):
+        """
+        Luu anh/PDF bien ban, sau do hoan tat mat the.
+        Neu giao dich PostgreSQL loi, xoa tep vua luu.
+        """
+
+        if not duong_dan_nguon:
+            raise LoiXuLyXeRa(
+                "Vui long dinh kem anh/PDF bien ban da ky."
+            )
+
+        if not da_xac_minh_giay_to:
+            raise LoiXuLyXeRa(
+                "Chua xac minh giay to va bien ban."
+            )
+
+        # Kiem tra quyen truoc khi luu tep
+        with SessionLocal() as session:
+            tai_khoan = self.kiem_tra_tai_khoan(
+                session, nguoi_dung
+            )
+
+            if tai_khoan["VaiTro"] != "QuanLy":
+                raise LoiXuLyXeRa(
+                    "Chi quan ly duoc hoan tat mat the."
+                )
+
+        # Sao chep tep vao kho ho so
+        duong_dan_da_luu = luu_tep_bien_ban(
+            duong_dan_nguon
+        )
+
+        try:
+            # Ham cu quan ly giao dich PostgreSQL
+            ket_qua = self.xac_nhan_mat_the(
+                nguoi_dung=nguoi_dung,
+                ma_tram=ma_tram,
+                ma_luot=ma_luot,
+                bien_so_ra=bien_so_ra,
+                ho_ten_khach=ho_ten_khach,
+                so_cccd=so_cccd,
+                so_giay_dang_ky_xe=so_giay_dang_ky_xe,
+                so_tien_da_thu=so_tien_da_thu,
+                da_xac_minh_giay_to=da_xac_minh_giay_to,
+                ghi_chu=ghi_chu,
+                duong_dan_tep=duong_dan_da_luu,
+            )
+
+        except Exception:
+            # PostgreSQL that bai: don dep tep vua sao chep
+            goc_mac_dinh = (
+                Path(__file__).resolve().parents[2] / "data"
+            )
+
+            goc_luu = Path(
+                os.getenv(
+                    "HO_SO_STORAGE_DIR",
+                    str(goc_mac_dinh),
+                )
+            ).expanduser()
+
+            tep_da_luu = goc_luu / duong_dan_da_luu
+
+            try:
+                tep_da_luu.unlink(missing_ok=True)
+            except OSError:
+                # Neu khong xoa duoc, can don dep tep
+                # mo coi khi bao tri kho ho so.
+                pass
+
+            raise
+
+        ket_qua["DuongDanTep"] = duong_dan_da_luu
+        return ket_qua
