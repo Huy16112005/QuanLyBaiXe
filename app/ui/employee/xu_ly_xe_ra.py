@@ -277,7 +277,7 @@ class GiaoDienXuLyXeRa(QWidget):
         cot.addLayout(hang_tien)
 
         self.nut_thanh_toan = PrimaryPushButton(
-            "XÁC NHẬN THANH TOÁN"
+            "ĐÃ THU TIỀN – HOÀN TẤT XE RA"
         )
         self.nut_thanh_toan.setMinimumHeight(48)
         self.nut_thanh_toan.setEnabled(False)
@@ -472,21 +472,6 @@ class GiaoDienXuLyXeRa(QWidget):
             return
 
         so_tien = du_lieu["SoTienDuKien"]
-
-        xac_nhan = QMessageBox.question(
-            self,
-            "Xác nhận thu tiền mặt",
-            f"Biển số: {bien_so_ra}\n"
-            f"Số tiền: {dinh_dang_tien(so_tien)}\n\n"
-            "Bạn xác nhận đã thu đủ tiền mặt "
-            "và cho xe ra?",
-            QMessageBox.StandardButton.Yes
-            | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-
-        if xac_nhan != QMessageBox.StandardButton.Yes:
-            return
 
         self.nut_thanh_toan.setEnabled(False)
 

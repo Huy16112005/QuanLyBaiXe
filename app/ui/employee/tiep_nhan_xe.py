@@ -1,5 +1,8 @@
+import cv2
+import time
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal
+from PyQt6.QtGui import QImage, QPixmap
 from PyQt6.QtWidgets import (
     QWidget,
     QFrame,
@@ -22,7 +25,7 @@ from sqlalchemy import text
 
 from app.database.ket_noi import SessionLocal
 from app.services.tiep_nhan_xe import ParkingService
-
+from app.hardware.luong_nhan_dien import LuongNhanDienBienSo
 
 TEN_LOAI_XE = {
     "LX01": "Xe máy",
@@ -38,6 +41,7 @@ LOAI_THEO_TRAM = {
 
 
 class GiaoDienTiepNhanXe(QWidget):
+    yeu_cau_nhan_dien = pyqtSignal(object)
     def __init__(self, nguoi_dung, ma_tram="V1"):
         super().__init__()
 
@@ -47,6 +51,85 @@ class GiaoDienTiepNhanXe(QWidget):
 
         self.tao_giao_dien()
         self.dat_tram(ma_tram)
+
+        self.cau_hinh_quet_rfid_tu_dong()
+        # Camera chi hoat dong khi giao dien duoc hien thi
+        self.camera = None
+
+        self.hen_gio_camera = QTimer(self)
+        self.hen_gio_camera.setInterval(80)
+        self.hen_gio_camera.timeout.connect(
+            self.cap_nhat_hinh_camera
+        )
+
+        # Trang thai xu ly AI
+        self.ai_dang_xu_ly = False
+        self.lan_gui_ai_cuoi = 0.0
+
+        self.bien_so_ai_tam = None
+        self.so_lan_ai_trung = 0
+        self.thoi_diem_ai_truoc = 0.0
+
+        # Khoi dong luong AI rieng
+        self.khoi_tao_luong_ai()
+
+    def cau_hinh_quet_rfid_tu_dong(self):
+        # Dau doc HID tu nhap ky tu vao o RFID.
+        # Neu khong co Enter, bo dem tu xu ly sau 400ms.
+        self.hen_gio_rfid = QTimer(self)
+        self.hen_gio_rfid.setSingleShot(True)
+        self.hen_gio_rfid.setInterval(400)
+        self.hen_gio_rfid.timeout.connect(
+            self.xu_ly_quet_rfid_tu_dong
+        )
+
+        self.o_rfid.textChanged.connect(
+            self.khoi_dong_dem_rfid
+        )
+
+        # Dau doc co gui Enter thi xu ly ngay.
+        self.o_rfid.returnPressed.connect(
+            self.xu_ly_quet_rfid_tu_dong
+        )
+
+        self.dang_xu_ly_rfid = False
+        self.o_rfid.setFocus()
+
+    def khoi_dong_dem_rfid(self, *_):
+        self.hen_gio_rfid.start()
+
+    def xu_ly_quet_rfid_tu_dong(self):
+        self.hen_gio_rfid.stop()
+
+        if self.dang_xu_ly_rfid:
+            return
+
+        ma_rfid = self.o_rfid.text().strip()
+
+        # Dau doc dang thu nghiem xuat ma gom 10 chu so.
+        # Khong xu ly khi moi nhan duoc mot phan ma.
+        if len(ma_rfid) != 10 or not ma_rfid.isdigit():
+            return
+
+        # Chua co bien so thi chi ghi nhan ma the.
+        # Tuyet doi khong tu tao luot gui voi bien so rong.
+        bien_so = self.o_bien_so.text().strip()
+
+        if not bien_so:
+            self.o_rfid.setToolTip(
+                "Da nhan the RFID. Dang cho bien so xe."
+            )
+            return
+
+        # Da co bien so duoc xac nhan va RFID hop le ve
+        # dinh dang: goi nghiep vu tiep nhan hien tai.
+        self.dang_xu_ly_rfid = True
+
+        try:
+            self.tiep_nhan_xe()
+        finally:
+            self.dang_xu_ly_rfid = False
+
 
     def tao_nhan(self, noi_dung, kich_thuoc=13, dam=False):
         nhan = QLabel(noi_dung)
@@ -87,11 +170,25 @@ class GiaoDienTiepNhanXe(QWidget):
         self.vung_cuon.setHorizontalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
-        self.vung_cuon.setStyleSheet(
-            "QScrollArea { background: transparent; border: none; }"
+        self.vung_cuon.setStyleSheet("""
+            QScrollArea {
+                background-color: #ECECEC;
+                border: none;
+            }
+        """)
+
+        self.vung_cuon.viewport().setStyleSheet(
+            "background-color: #ECECEC;"
         )
 
         self.noi_dung_cuon = QWidget()
+                # Nen cua khu vuc chua hai the giao dien
+        self.noi_dung_cuon.setObjectName("noiDungCuonVao")
+        self.noi_dung_cuon.setStyleSheet("""
+            QWidget#noiDungCuonVao {
+                background-color: #ECECEC;
+            }
+        """)
 
         self.bo_cuc_noi_dung = QBoxLayout(
             QBoxLayout.Direction.LeftToRight,
@@ -125,6 +222,7 @@ class GiaoDienTiepNhanXe(QWidget):
         trang_thai_camera = self.tao_nhan(
             "Chưa kết nối", 12
         )
+        self.trang_thai_camera = trang_thai_camera
         trang_thai_camera.setStyleSheet("""
             color: #A86816;
             background: #FFF3D6;
@@ -151,62 +249,55 @@ class GiaoDienTiepNhanXe(QWidget):
             }
         """)
 
+
         bo_cuc_hinh = QVBoxLayout(self.khung_camera)
-        bo_cuc_hinh.setSpacing(8)
+        bo_cuc_hinh.setContentsMargins(8, 8, 8, 8)
 
-        bo_cuc_hinh.addStretch()
-
-        bieu_tuong = QLabel("◎")
-        bieu_tuong.setAlignment(
-            Qt.AlignmentFlag.AlignCenter
-        )
-        bieu_tuong.setStyleSheet("""
-            color: #98A9BB;
-            font-size: 60px;
-            background: transparent;
-        """)
-        bo_cuc_hinh.addWidget(bieu_tuong)
-
-        ghi_chu_camera = QLabel(
+        self.nhan_hinh_camera = QLabel(
             "CAMERA CHƯA KẾT NỐI"
         )
-        ghi_chu_camera.setAlignment(
+        self.nhan_hinh_camera.setAlignment(
             Qt.AlignmentFlag.AlignCenter
         )
-        ghi_chu_camera.setStyleSheet("""
-            color: #E2E8F0;
-            font-size: 15px;
-            font-weight: 600;
-            background: transparent;
-        """)
-        bo_cuc_hinh.addWidget(ghi_chu_camera)
-
-        ghi_chu_nho = QLabel(
-            "Tạm thời nhập biển số thủ công"
+        self.nhan_hinh_camera.setMinimumSize(1, 1)
+        self.nhan_hinh_camera.setSizePolicy(
+            QSizePolicy.Policy.Ignored,
+            QSizePolicy.Policy.Ignored,
         )
-        ghi_chu_nho.setAlignment(
-            Qt.AlignmentFlag.AlignCenter
-        )
-        ghi_chu_nho.setStyleSheet("""
-            color: #9CAFC3;
-            font-size: 12px;
-            background: transparent;
+        self.nhan_hinh_camera.setStyleSheet("""
+            QLabel {
+                color: #E2E8F0;
+                background: transparent;
+                font-size: 15px;
+                font-weight: 600;
+            }
         """)
-        bo_cuc_hinh.addWidget(ghi_chu_nho)
 
-        bo_cuc_hinh.addStretch()
+        bo_cuc_hinh.addWidget(
+            self.nhan_hinh_camera, 1
+        )
 
         bo_cuc_camera.addWidget(
             self.khung_camera, 1
         )
 
-        self.nut_chup = PushButton(
-            "Chụp và nhận diện biển số"
+        self.nhan_trang_thai_ai = self.tao_nhan(
+            "AI: Đang chờ camera...",
+            12,
         )
-        self.nut_chup.setEnabled(False)
+        self.nhan_trang_thai_ai.setWordWrap(True)
+
+        bo_cuc_camera.addWidget(
+            self.nhan_trang_thai_ai
+        )
+
+        self.nut_chup = PushButton(
+            "Lưu ảnh camera để kiểm thử AI"
+        )
+        self.nut_chup.setEnabled(True)
         self.nut_chup.setMinimumHeight(38)
-        self.nut_chup.setToolTip(
-            "Sẽ sử dụng khi tích hợp camera và AI."
+        self.nut_chup.clicked.connect(
+            self.luu_anh_camera_kiem_thu
         )
         bo_cuc_camera.addWidget(self.nut_chup)
 
@@ -305,12 +396,6 @@ class GiaoDienTiepNhanXe(QWidget):
         )
         self.o_rfid.setClearButtonEnabled(True)
         bo_cuc_thao_tac.addWidget(self.o_rfid)
-
-        # Khi dau doc RFID gui Enter:
-        # chuyen ve o bien so, khong tu luu giao dich
-        self.o_rfid.returnPressed.connect(
-            self.o_bien_so.setFocus
-        )
 
         bo_cuc_thao_tac.addSpacing(6)
 
@@ -540,3 +625,297 @@ class GiaoDienTiepNhanXe(QWidget):
             self.khung_camera.setMaximumHeight(250)
         else:
             self.khung_camera.setMaximumHeight(16777215)
+
+
+    def khoi_tao_luong_ai(self):
+        # Tao QThread cho YOLO + EasyOCR
+        self.luong_ai = QThread(self)
+
+        self.worker_ai = LuongNhanDienBienSo()
+        self.worker_ai.moveToThread(self.luong_ai)
+
+        # Gui anh tu giao dien sang luong AI
+        self.yeu_cau_nhan_dien.connect(
+            self.worker_ai.xu_ly_khung_hinh,
+            Qt.ConnectionType.QueuedConnection,
+        )
+
+        # Nhan ket qua tro ve giao dien
+        self.worker_ai.co_ket_qua.connect(
+            self.nhan_ket_qua_ai
+        )
+
+        self.worker_ai.co_loi.connect(
+            self.nhan_loi_ai
+        )
+
+        # Giai phong worker khi luong ket thuc
+        self.luong_ai.finished.connect(
+            self.worker_ai.deleteLater
+        )
+
+        self.luong_ai.start()
+
+        # Bao dam dung luong khi thoat ung dung
+        from PyQt6.QtWidgets import QApplication
+
+        ung_dung = QApplication.instance()
+        if ung_dung is not None:
+            ung_dung.aboutToQuit.connect(
+                self.dung_luong_ai
+            )
+
+
+    def nhan_ket_qua_ai(self, ket_qua):
+        self.ai_dang_xu_ly = False
+
+        if self.camera is None or not self.isVisible():
+            return
+
+        if ket_qua is None:
+            self.bien_so_ai_tam = None
+            self.so_lan_ai_trung = 0
+
+            self.nhan_trang_thai_ai.setText(
+                "AI: Đang tìm biển số..."
+            )
+            return
+
+        bien_so = ket_qua["bien_so"]
+        tin_cay_yolo = ket_qua["do_tin_cay_yolo"]
+        tin_cay_ocr = ket_qua["do_tin_cay_ocr"]
+
+        # Ket qua chua du tin cay: khong chap nhan
+        if tin_cay_yolo < 0.80 or tin_cay_ocr < 0.60:
+            self.bien_so_ai_tam = None
+            self.so_lan_ai_trung = 0
+
+            ly_do = (
+                "YOLO thấp"
+                if tin_cay_yolo < 0.80
+                else "OCR thấp"
+            )
+
+            self.nhan_trang_thai_ai.setText(
+                f"AI: {bien_so} | "
+                f"YOLO: {tin_cay_yolo:.1%} | "
+                f"OCR: {tin_cay_ocr:.1%} | "
+                f"{ly_do}"
+            )
+            return
+
+        hien_tai = time.monotonic()
+
+        # Chi dem khi cung bien so, khong qua 5 giay
+        if (
+            bien_so == self.bien_so_ai_tam
+            and hien_tai - self.thoi_diem_ai_truoc <= 5.0
+        ):
+            self.so_lan_ai_trung += 1
+        else:
+            self.bien_so_ai_tam = bien_so
+            self.so_lan_ai_trung = 1
+
+        self.thoi_diem_ai_truoc = hien_tai
+
+        if self.so_lan_ai_trung >= 3:
+            self.nhan_trang_thai_ai.setText(
+                f"AI đọc ổn định: {bien_so} "
+                "| Đã khớp 3 lần"
+            )
+        else:
+            self.nhan_trang_thai_ai.setText(
+                f"AI đang kiểm tra: {bien_so} "
+                f"({self.so_lan_ai_trung}/3)"
+            )
+
+        # CHUA tu dong dien o bien so.
+        # CHUA tu dong tao luot gui xe.
+
+    def nhan_loi_ai(self, noi_dung):
+        self.ai_dang_xu_ly = False
+
+        if hasattr(self, "nhan_trang_thai_ai"):
+            self.nhan_trang_thai_ai.setText(
+                f"AI gặp lỗi: {noi_dung}"
+            )
+
+        print("LOI NHAN DIEN AI:", noi_dung)
+
+    def dung_luong_ai(self):
+        if hasattr(self, "luong_ai"):
+            if self.luong_ai.isRunning():
+                self.luong_ai.quit()
+                self.luong_ai.wait()
+
+
+
+    def luu_anh_camera_kiem_thu(self):
+        from pathlib import Path
+        from datetime import datetime
+
+        anh = getattr(
+            self,
+            "khung_hinh_moi_nhat",
+            None,
+        )
+
+        if anh is None or self.camera is None:
+            self.nhan_trang_thai_ai.setText(
+                "Chưa có hình ảnh camera để lưu."
+            )
+            return
+
+        thu_muc = Path("data/kiem_thu_ai")
+        thu_muc.mkdir(parents=True, exist_ok=True)
+
+        thoi_gian = datetime.now().strftime(
+            "%Y%m%d_%H%M%S"
+        )
+
+        duong_dan = thu_muc / (
+            f"camera_thuc_te_{thoi_gian}.jpg"
+        )
+
+        thanh_cong = cv2.imwrite(
+            str(duong_dan),
+            anh,
+        )
+
+        if thanh_cong:
+            self.nhan_trang_thai_ai.setText(
+                f"Đã lưu ảnh kiểm thử: {duong_dan.name}"
+            )
+            print("ANH CAMERA:", duong_dan.resolve())
+        else:
+            self.nhan_trang_thai_ai.setText(
+                "Không lưu được ảnh kiểm thử."
+            )
+
+    def mo_camera(self):
+        if not self.isVisible():
+            return
+
+        if self.camera is not None:
+            return
+
+        camera = cv2.VideoCapture(
+            1, cv2.CAP_AVFOUNDATION
+        )
+
+        if not camera.isOpened():
+            camera.release()
+            self.nhan_hinh_camera.setText(
+                "KHÔNG MỞ ĐƯỢC CAMERA"
+            )
+            self.trang_thai_camera.setText(
+                "Lỗi kết nối"
+            )
+            return
+
+        camera.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+        camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+
+        self.camera = camera
+
+        self.trang_thai_camera.setText(
+            "Đang hoạt động"
+        )
+        self.trang_thai_camera.setStyleSheet("""
+            color: #087C67;
+            background: #DDF7EA;
+            padding: 5px 10px;
+            border-radius: 8px;
+        """)
+
+        self.hen_gio_camera.start()
+
+    def cap_nhat_hinh_camera(self):
+        if self.camera is None:
+            return
+
+        thanh_cong, khung_hinh = self.camera.read()
+
+        if thanh_cong and khung_hinh is not None:
+            self.khung_hinh_moi_nhat = khung_hinh.copy()
+
+        if not thanh_cong:
+            self.dong_camera()
+            self.nhan_hinh_camera.setText(
+                "MẤT TÍN HIỆU CAMERA"
+            )
+            return
+
+        rgb = cv2.cvtColor(
+            khung_hinh,
+            cv2.COLOR_BGR2RGB
+        )
+
+        chieu_cao, chieu_rong, so_kenh = rgb.shape
+
+        anh = QImage(
+            rgb.data,
+            chieu_rong,
+            chieu_cao,
+            so_kenh * chieu_rong,
+            QImage.Format.Format_RGB888,
+        ).copy()
+
+        pixmap = QPixmap.fromImage(anh)
+
+        pixmap = pixmap.scaled(
+            self.nhan_hinh_camera.size(),
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+
+        self.nhan_hinh_camera.setPixmap(pixmap)
+
+        # Moi 2 giay thu nhan dien mot khung hinh.
+        # Khong gui them neu AI chua xu ly xong.
+        hien_tai = time.monotonic()
+
+        if (
+            not self.ai_dang_xu_ly
+            and hien_tai - self.lan_gui_ai_cuoi >= 2.0
+            and self.luong_ai.isRunning()
+        ):
+            self.ai_dang_xu_ly = True
+            self.lan_gui_ai_cuoi = hien_tai
+
+            self.yeu_cau_nhan_dien.emit(
+                khung_hinh.copy()
+            )
+
+    def dong_camera(self):
+        if not hasattr(self, "hen_gio_camera"):
+            return
+
+        self.hen_gio_camera.stop()
+
+        if self.camera is not None:
+            self.camera.release()
+            self.camera = None
+
+        self.nhan_hinh_camera.clear()
+        self.nhan_hinh_camera.setText(
+            "CAMERA CHƯA KẾT NỐI"
+        )
+        self.trang_thai_camera.setText(
+            "Chưa kết nối"
+        )
+
+    def showEvent(self, event):
+        super().showEvent(event)
+
+        if hasattr(self, "hen_gio_camera"):
+            QTimer.singleShot(0, self.mo_camera)
+
+    def hideEvent(self, event):
+        self.dong_camera()
+        super().hideEvent(event)
+
+    def closeEvent(self, event):
+        self.dong_camera()
+        self.dung_luong_ai()
+        super().closeEvent(event)
