@@ -48,6 +48,10 @@ class AuthService:
 
         if ket_qua["TrangThaiLamViec"] != "DangLam":
             return None
+        
+        # Chỉ cho phép hai vai trò hợp lệ đăng nhập.
+        if ket_qua["VaiTro"] not in ("QuanLy", "NhanVien"):
+            return None
 
         # Kiem tra mat khau voi chuoi bcrypt da luu
         mat_khau_hop_le = bcrypt.checkpw(
