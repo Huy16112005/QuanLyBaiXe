@@ -25,7 +25,7 @@ MENU_QUAN_LY = [
     ("ca_lam", "Ca làm & phân công", "CL"),
     ("cham_cong_luong", "Chấm công & tính lương", "TL"),
     ("bang_gia", "Bảng giá", "BG"),
-    ("the_rfid", "Thẻ RFID & mất thẻ", "RF"),
+    ("the_rfid", "Xử lý mất thẻ RFID", "RF"),
     ("su_co", "Xử lý sự cố", "SC"),
     ("bao_cao", "Báo cáo & thống kê", "BC"),
 ]
@@ -35,7 +35,7 @@ MO_TA_CHUC_NANG = {
     "ca_lam": "Thiết lập ca làm và phân công nhân viên.",
     "cham_cong_luong": "Theo dõi chấm công và tính lương nhân viên.",
     "bang_gia": "Quản lý bảng giá giữ xe theo loại xe.",
-    "the_rfid": "Quản lý thẻ RFID và hồ sơ mất thẻ.",
+    "the_rfid": "Tra cứu, lập và in biên bản mất thẻ RFID.",
     "bao_cao": "Thống kê lượt gửi xe và doanh thu.",
 }
 
@@ -376,6 +376,26 @@ class GiaoDienQuanLy(QWidget):
                 nguoi_dung=self.nguoi_dung
             )
 
+        # ===== XỬ LÝ MẤT THẺ RFID =====
+        if ma_muc == "the_rfid":
+            from app.ui.manager.xu_ly_mat_the import (
+                GiaoDienXuLyMatThe,
+            )
+
+            trang = GiaoDienXuLyMatThe(
+                nguoi_dung=self.nguoi_dung
+            )
+
+            khu_cuon = QScrollArea()
+            khu_cuon.setWidgetResizable(True)
+            khu_cuon.setFrameShape(
+                QFrame.Shape.NoFrame
+            )
+            khu_cuon.setWidget(trang)
+
+            return khu_cuon
+
+        # ===== XỬ LÝ SỰ CỐ =====
         if ma_muc == "su_co":
             from app.ui.manager.xu_ly_su_co import (
                 GiaoDienXuLySuCo,
