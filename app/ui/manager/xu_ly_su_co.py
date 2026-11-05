@@ -1,20 +1,23 @@
 
-"""Giao diện xử lý trọn vẹn một sự cố bãi xe."""
+"""Giao diện quản lý: lưu biên bản sự cố đã giải quyết."""
 
-from PyQt6.QtCore import Qt, QRegularExpression
-from PyQt6.QtGui import QRegularExpressionValidator
+from pathlib import Path
+
+from PyQt6.QtCore import Qt, QRegularExpression, QUrl
+from PyQt6.QtGui import (
+    QDesktopServices,
+    QRegularExpressionValidator,
+)
 from PyQt6.QtWidgets import (
+    QAbstractItemView,
     QCheckBox,
-    QComboBox,
-    QDialog,
-    QFormLayout,
-    QGridLayout,
+    QFileDialog,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
-    QFrame,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
@@ -25,95 +28,121 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from app.services.xu_ly_su_co import XuLySuCoService
+from app.services.xu_ly_su_co import (
+    XuLySuCoService,
+    LoiXuLySuCo,
+)
 
 
-MAU_CHU = "#20354A"
-MAU_CHINH = "#009DA8"
-
-STYLE_NUT = """
-QPushButton {
-    background: #EAF8F9;
-    color: #006F79;
-    border: 1px solid #B8DFE3;
-    border-radius: 7px;
-    font-weight: 600;
-    padding: 7px 14px;
-}
-
-QPushButton:hover {
-    background: #D5F0F2;
-}
-
-QPushButton:disabled {
-    background: #F1F4F6;
-    color: #8C9AA6;
-}
-"""
-
-STYLE_NUT_CHINH = """
+NUT_CHINH = """
 QPushButton {
     background: #009DA8;
     color: white;
     border: none;
     border-radius: 7px;
     font-weight: 700;
-    padding: 9px 18px;
+    padding: 9px 14px;
 }
-
 QPushButton:hover {
-    background: #008792;
+    background: #008893;
 }
-
 QPushButton:disabled {
-    background: #B8D7D9;
-    color: #F5FAFB;
+    background: #CADCE0;
+    color: #80949C;
+}
+"""
+
+NUT_PHU = """
+QPushButton {
+    background: #EAF8F9;
+    color: #006F79;
+    border: 1px solid #B9DBE0;
+    border-radius: 7px;
+    font-weight: 600;
+    padding: 8px 13px;
+}
+QPushButton:hover {
+    background: #D7F0F2;
+}
+QPushButton:disabled {
+    background: #EFF3F4;
+    color: #9BA6AD;
 }
 """
 
 
-def ngay_gio(gia_tri):
+def hien_ngay(gia_tri, co_gio=True):
     if not gia_tri:
         return "—"
 
-    return gia_tri.strftime(
-        "%d/%m/%Y %H:%M"
+    if co_gio and hasattr(gia_tri, "hour"):
+        dinh_dang = "%d/%m/%Y %H:%M"
+    else:
+        dinh_dang = "%d/%m/%Y"
+
+    return gia_tri.strftime(dinh_dang)
+
+
+def dinh_dang_tien(gia_tri):
+    return (
+        f"{int(gia_tri or 0):,}".replace(",", ".")
+        + " đ"
     )
 
 
-def tao_bang(tieu_de, chieu_cao):
+def tao_bang(tieu_de, cao=165):
     bang = QTableWidget()
-
-    bang.setColumnCount(
-        len(tieu_de)
-    )
-
-    bang.setHorizontalHeaderLabels(
-        tieu_de
-    )
-
-    bang.setSelectionBehavior(
-        QTableWidget.SelectionBehavior.SelectRows
-    )
-
-    bang.setSelectionMode(
-        QTableWidget.SelectionMode.SingleSelection
-    )
-
-    bang.setEditTriggers(
-        QTableWidget.EditTrigger.NoEditTriggers
-    )
-
-    bang.setAlternatingRowColors(True)
-    bang.setWordWrap(False)
-    bang.setMinimumHeight(chieu_cao)
+    bang.setColumnCount(len(tieu_de))
+    bang.setHorizontalHeaderLabels(tieu_de)
+    bang.setMinimumHeight(cao)
 
     bang.verticalHeader().setVisible(False)
-    bang.verticalHeader().setDefaultSectionSize(30)
+    bang.verticalHeader().setDefaultSectionSize(36)
+
+    bang.setShowGrid(False)
+    bang.setAlternatingRowColors(True)
+
+    bang.setSelectionBehavior(
+        QAbstractItemView.SelectionBehavior.SelectRows
+    )
+    bang.setSelectionMode(
+        QAbstractItemView.SelectionMode.SingleSelection
+    )
+    bang.setEditTriggers(
+        QAbstractItemView.EditTrigger.NoEditTriggers
+    )
 
     bang.horizontalHeader().setSectionResizeMode(
         QHeaderView.ResizeMode.Stretch
     )
+
+    for chi_so in range(len(tieu_de)):
+        bang.horizontalHeaderItem(
+            chi_so
+        ).setTextAlignment(
+            Qt.AlignmentFlag.AlignCenter
+            | Qt.AlignmentFlag.AlignVCenter
+        )
+
+    bang.setStyleSheet("""
+        QTableWidget {
+            background: white;
+            border: 1px solid #D7E4EF;
+            border-radius: 8px;
+            color: #233247;
+            alternate-background-color: #F5F9FC;
+            selection-background-color: #D4F0F2;
+            selection-color: #20354A;
+        }
+
+        QHeaderView::section {
+            background: #E9F1F7;
+            color: #4C647A;
+            padding: 9px 3px;
+            border: none;
+            font-weight: 700;
+        }
+    """)
 
     return bang
 
@@ -127,96 +156,64 @@ class GiaoDienXuLySuCo(QWidget):
 
         self.cac_luot = []
         self.cac_su_co = []
+        self.ma_luot_chon = None
+        self.tep_bien_ban = None
 
         self.tao_giao_dien()
         self.tai_danh_sach_su_co()
 
     def tao_giao_dien(self):
         ngoai = QVBoxLayout(self)
-        ngoai.setContentsMargins(
-            0, 0, 0, 0
-        )
+        ngoai.setContentsMargins(0, 0, 0, 0)
 
         cuon = QScrollArea()
         cuon.setWidgetResizable(True)
         cuon.setFrameShape(
             QFrame.Shape.NoFrame
         )
-
         ngoai.addWidget(cuon)
 
         noi_dung = QWidget()
         cuon.setWidget(noi_dung)
 
-        cot = QVBoxLayout(noi_dung)
-        cot.setContentsMargins(
-            6, 6, 10, 12
+        cot_chinh = QVBoxLayout(noi_dung)
+        cot_chinh.setContentsMargins(
+            14, 12, 16, 15
         )
-        cot.setSpacing(12)
+        cot_chinh.setSpacing(13)
 
-        tieu_de = QLabel(
-            "XỬ LÝ SỰ CỐ"
-        )
-
+        # ===== TIÊU ĐỀ =====
+        tieu_de = QLabel("XỬ LÝ SỰ CỐ")
         tieu_de.setStyleSheet(
-            f"font-size: 21px;"
-            f"font-weight: 700;"
-            f"color: {MAU_CHU};"
+            "font-size: 22px;"
+            "font-weight: 750;"
+            "color: #233247;"
         )
+        cot_chinh.addWidget(tieu_de)
 
-        cot.addWidget(tieu_de)
-
-        mo_ta = QLabel(
-            "Quản lý trực tiếp kiểm tra, "
-            "ghi nhận và hoàn tất hồ sơ "
-            "trong một lần."
-        )
-
-        mo_ta.setStyleSheet(
-            "color: #6A8198;"
-            "font-size: 13px;"
-        )
-
-        cot.addWidget(mo_ta)
-
-        # ===== TRA CỨU LƯỢT GỬI =====
-        tim = QHBoxLayout()
+        # ===== TRA CỨU XE VÀO / RA =====
+        hang_tim = QHBoxLayout()
 
         self.o_bien_so = QLineEdit()
+        self.o_bien_so.setMinimumHeight(36)
+        self.o_bien_so.setMaxLength(25)
         self.o_bien_so.setPlaceholderText(
-            "Nhập biển số xe..."
+            "Nhập biển số để kiểm tra xe vào / ra"
         )
-        self.o_bien_so.setMinimumHeight(34)
-
         self.o_bien_so.returnPressed.connect(
-            self.tra_cuu_luot_gui
+            self.tra_cuu
         )
-
-        tim.addWidget(
+        hang_tim.addWidget(
             self.o_bien_so, 1
         )
 
-        nut_tim = QPushButton(
-            "Tra cứu lượt gửi"
-        )
-        nut_tim.setMinimumHeight(34)
-        nut_tim.setStyleSheet(STYLE_NUT)
-        nut_tim.clicked.connect(
-            self.tra_cuu_luot_gui
-        )
+        nut_tim = QPushButton("Tra cứu")
+        nut_tim.setMinimumHeight(36)
+        nut_tim.setStyleSheet(NUT_CHINH)
+        nut_tim.clicked.connect(self.tra_cuu)
+        hang_tim.addWidget(nut_tim)
 
-        tim.addWidget(nut_tim)
-        cot.addLayout(tim)
-
-        nhan_luot = QLabel(
-            "CHỌN LƯỢT GỬI CẦN XỬ LÝ"
-        )
-        nhan_luot.setStyleSheet(
-            f"color: {MAU_CHU};"
-            "font-weight: 700;"
-        )
-
-        cot.addWidget(nhan_luot)
+        cot_chinh.addLayout(hang_tim)
 
         self.bang_luot = tao_bang(
             [
@@ -226,214 +223,131 @@ class GiaoDienXuLySuCo(QWidget):
                 "Giờ vào",
                 "Giờ ra",
                 "Trạng thái",
-                "Sự cố",
+                "Hồ sơ sự cố",
             ],
-            130,
+            150,
         )
 
         self.bang_luot.itemSelectionChanged.connect(
-            self.chon_luot_gui
+            self.chon_luot
         )
+        cot_chinh.addWidget(self.bang_luot)
 
-        cot.addWidget(
-            self.bang_luot
+        self.nhan_luot = QLabel(
+            "Chưa chọn lượt gửi."
         )
-
-        self.nhan_luot_chon = QLabel(
-            "Chưa chọn lượt gửi. "
-            "Chỉ xe đang gửi mới được lập hồ sơ."
-        )
-
-        self.nhan_luot_chon.setStyleSheet(
-            "color: #007F88;"
+        self.nhan_luot.setStyleSheet(
             "font-weight: 600;"
+            "color: #006F79;"
         )
+        self.nhan_luot.setWordWrap(True)
+        cot_chinh.addWidget(self.nhan_luot)
 
-        cot.addWidget(
-            self.nhan_luot_chon
+        # ===== BIỂU MẪU HOÀN TẤT SỰ CỐ =====
+        self.khung = QGroupBox(
+            "LƯU BIÊN BẢN ĐÃ GIẢI QUYẾT"
         )
-
-        # ===== BIỂU MẪU XỬ LÝ =====
-        khung = QGroupBox(
-            "THÔNG TIN VÀ KẾT LUẬN SỰ CỐ"
-        )
-
-        khung.setStyleSheet("""
+        self.khung.setStyleSheet("""
             QGroupBox {
-                border: 1px solid #CCE6E8;
+                border: 1px solid #CDE6E8;
                 border-radius: 9px;
-                margin-top: 12px;
+                margin-top: 13px;
                 padding: 10px;
+                color: #233247;
                 font-weight: 700;
-                color: #20354A;
             }
 
             QGroupBox::title {
                 subcontrol-origin: margin;
                 left: 12px;
-                padding: 0 5px;
+                padding: 0 6px;
             }
         """)
+        cot_chinh.addWidget(self.khung)
 
-        cot.addWidget(khung)
+        form = QVBoxLayout(self.khung)
+        form.setContentsMargins(12, 18, 12, 12)
+        form.setSpacing(10)
 
-        luoi = QGridLayout(khung)
-        luoi.setContentsMargins(
-            12, 18, 12, 12
+        self.xac_nhan_kiem_tra = QCheckBox(
+            "Tôi đã kiểm tra xe tại hiện trường "
+            "và xác nhận sự cố đúng thực tế"
         )
-        luoi.setHorizontalSpacing(18)
-        luoi.setVerticalSpacing(9)
-        luoi.setColumnStretch(0, 1)
-        luoi.setColumnStretch(1, 1)
-
-        def o_ghi_chu(goi_y):
-            o = QPlainTextEdit()
-            o.setPlaceholderText(
-                goi_y
-            )
-            o.setMinimumHeight(77)
-            o.setMaximumHeight(100)
-            return o
-
-        self.o_khach_bao = o_ghi_chu(
-            "Khách phát hiện vấn đề gì? "
-            "Tại vị trí nào trên xe?..."
+        form.addWidget(
+            self.xac_nhan_kiem_tra
         )
 
-        self.o_kiem_tra = o_ghi_chu(
-            "Kết quả kiểm tra xe, "
-            "ảnh vào bãi và thông tin liên quan..."
+        nhan_noi_dung = QLabel(
+            "Nội dung sự cố (tóm tắt) *"
         )
-
-        self.o_thiet_hai = o_ghi_chu(
-            "Mô tả tình trạng và "
-            "mức độ thiệt hại thực tế..."
-        )
-
-        self.o_ket_luan = o_ghi_chu(
-            "Nêu kết luận sau khi "
-            "đối chiếu chứng cứ..."
-        )
-
-        self.o_huong_xu_ly = o_ghi_chu(
-            "Cách giải quyết đã "
-            "thống nhất với khách..."
-        )
-
-        def them_o(
-            hang,
-            cot_so,
-            ten,
-            widget,
-        ):
-            phan = QVBoxLayout()
-
-            nhan = QLabel(ten)
-            nhan.setStyleSheet(
-                "font-weight: 600;"
-                "color: #274359;"
-            )
-
-            phan.addWidget(nhan)
-            phan.addWidget(widget)
-
-            luoi.addLayout(
-                phan,
-                hang,
-                cot_so,
-            )
-
-        them_o(
-            0,
-            0,
-            "Nội dung khách báo *",
-            self.o_khach_bao,
-        )
-
-        them_o(
-            0,
-            1,
-            "Kết quả kiểm tra thực tế *",
-            self.o_kiem_tra,
-        )
-
-        them_o(
-            1,
-            0,
-            "Thiệt hại ghi nhận *",
-            self.o_thiet_hai,
-        )
-
-        them_o(
-            1,
-            1,
-            "Kết luận sau kiểm tra *",
-            self.o_ket_luan,
-        )
-
-        them_o(
-            2,
-            0,
-            "Hướng giải quyết *",
-            self.o_huong_xu_ly,
-        )
-
-        # ===== KẾT LUẬN TRÁCH NHIỆM =====
-        phai = QVBoxLayout()
-
-        nhan_trach_nhiem = QLabel(
-            "Kết luận trách nhiệm *"
-        )
-
-        nhan_trach_nhiem.setStyleSheet(
+        nhan_noi_dung.setStyleSheet(
             "font-weight: 600;"
-            "color: #274359;"
+            "color: #334C61;"
+        )
+        form.addWidget(nhan_noi_dung)
+
+        self.o_noi_dung = QPlainTextEdit()
+        self.o_noi_dung.setPlaceholderText(
+            "Ví dụ: Khách báo trầy phần ốp phải; "
+            "đã kiểm tra và giải quyết theo biên bản giấy."
+        )
+        self.o_noi_dung.setMaximumHeight(90)
+        form.addWidget(self.o_noi_dung)
+
+        # ===== TẢI BIÊN BẢN ĐÃ KÝ =====
+        nhan_tep = QLabel(
+            "Biên bản đã ký (PDF / JPG / PNG) *"
+        )
+        nhan_tep.setStyleSheet(
+            "font-weight: 600;"
+            "color: #334C61;"
+        )
+        form.addWidget(nhan_tep)
+
+        hang_tep = QHBoxLayout()
+
+        self.o_ten_tep = QLineEdit()
+        self.o_ten_tep.setReadOnly(True)
+        self.o_ten_tep.setPlaceholderText(
+            "Chưa chọn biên bản đã ký"
+        )
+        self.o_ten_tep.setMinimumHeight(35)
+        hang_tep.addWidget(
+            self.o_ten_tep, 1
         )
 
-        phai.addWidget(
-            nhan_trach_nhiem
+        nut_chon_tep = QPushButton(
+            "Chọn ảnh / PDF"
         )
-
-        self.o_trach_nhiem = QComboBox()
-
-        self.o_trach_nhiem.addItem(
-            "-- Chọn trách nhiệm --",
-            None,
+        nut_chon_tep.setStyleSheet(NUT_PHU)
+        nut_chon_tep.clicked.connect(
+            self.chon_tep
         )
+        hang_tep.addWidget(nut_chon_tep)
+        form.addLayout(hang_tep)
 
-        self.o_trach_nhiem.addItem(
-            "Bãi xe chịu trách nhiệm",
-            "BaiXe",
+        self.xac_nhan_ky = QCheckBox(
+            "Hai bên đã đọc biên bản và ký xác nhận; "
+            "hướng giải quyết đã hoàn tất"
         )
+        form.addWidget(self.xac_nhan_ky)
 
-        self.o_trach_nhiem.addItem(
-            "Bãi xe không chịu trách nhiệm",
-            "KhongPhaiBaiXe",
+        # ===== BỒI THƯỜNG =====
+        hang_tien = QHBoxLayout()
+
+        nhan_tien = QLabel(
+            "Tiền bồi thường đã chi (đ):"
         )
-
-        self.o_trach_nhiem.setMinimumHeight(
-            32
+        nhan_tien.setStyleSheet(
+            "font-weight: 600;"
+            "color: #334C61;"
         )
-
-        self.o_trach_nhiem.currentIndexChanged.connect(
-            self.cap_nhat_tien
-        )
-
-        phai.addWidget(
-            self.o_trach_nhiem
-        )
-        phai.addStretch()
-
-        luoi.addLayout(
-            phai, 2, 1
-        )
-
-        # ===== TIỀN BỒI THƯỜNG =====
-        phan_tien = QFormLayout()
-        phan_tien.setSpacing(9)
+        hang_tien.addWidget(nhan_tien)
 
         self.o_tien = QLineEdit("0")
-        self.o_tien.setPlaceholderText("0")
+        self.o_tien.setMaximumWidth(170)
+        self.o_tien.setMinimumHeight(35)
+        self.o_tien.setMaxLength(12)
 
         self.o_tien.setValidator(
             QRegularExpressionValidator(
@@ -444,118 +358,75 @@ class GiaoDienXuLySuCo(QWidget):
             )
         )
 
-        self.o_tien.setMinimumHeight(32)
-
         self.o_tien.textChanged.connect(
-            self.cap_nhat_tien
+            self.cap_nhat_xac_nhan_tien
         )
 
-        phan_tien.addRow(
-            "Bồi thường (đ):",
-            self.o_tien,
+        hang_tien.addWidget(self.o_tien)
+        hang_tien.addStretch()
+        form.addLayout(hang_tien)
+
+        self.xac_nhan_chi_tien = QCheckBox(
+            "Xác nhận đã giao tiền và khách "
+            "đã nhận đủ số tiền bồi thường"
+        )
+        form.addWidget(
+            self.xac_nhan_chi_tien
         )
 
-        self.o_nguoi_nhan = QLineEdit()
-        self.o_nguoi_nhan.setPlaceholderText(
-            "Họ tên người đã nhận tiền"
-        )
-        self.o_nguoi_nhan.setMinimumHeight(32)
+        self.cap_nhat_xac_nhan_tien()
 
-        phan_tien.addRow(
-            "Người nhận tiền:",
-            self.o_nguoi_nhan,
-        )
-
-        self.o_da_chi = QCheckBox(
-            "Xác nhận đã chi tiền bồi thường"
-        )
-
-        phan_tien.addRow(
-            "",
-            self.o_da_chi,
-        )
-
-        luoi.addLayout(
-            phan_tien,
-            3,
-            0,
-            1,
-            2,
-        )
-
-        self.cap_nhat_tien()
-
-        # ===== NÚT THAO TÁC =====
+        # ===== LƯU HỒ SƠ =====
         hang_nut = QHBoxLayout()
 
         self.nut_luu = QPushButton(
-            "Lưu hồ sơ & hoàn tất"
+            "Lưu biên bản & hoàn tất"
         )
         self.nut_luu.setMinimumHeight(39)
-        self.nut_luu.setStyleSheet(
-            STYLE_NUT_CHINH
-        )
-        self.nut_luu.setEnabled(False)
-
+        self.nut_luu.setStyleSheet(NUT_CHINH)
         self.nut_luu.clicked.connect(
             self.luu_ho_so
         )
 
-        hang_nut.addWidget(
-            self.nut_luu
-        )
-
-        nut_xoa_form = QPushButton(
-            "Nhập lại nội dung"
-        )
-        nut_xoa_form.setMinimumHeight(39)
-        nut_xoa_form.setStyleSheet(
-            STYLE_NUT
-        )
-
-        nut_xoa_form.clicked.connect(
-            self.xoa_noi_dung
-        )
-
-        hang_nut.addWidget(
-            nut_xoa_form
-        )
+        hang_nut.addWidget(self.nut_luu)
         hang_nut.addStretch()
+        form.addLayout(hang_nut)
 
-        cot.addLayout(hang_nut)
+        self.khung.setEnabled(False)
 
-        # ===== DANH SÁCH HỒ SƠ =====
+        # ===== HỒ SƠ ĐÃ LƯU =====
         hang_ds = QHBoxLayout()
 
-        nhan_ds = QLabel(
+        ten_ds = QLabel(
             "HỒ SƠ SỰ CỐ ĐÃ LƯU"
         )
-
-        nhan_ds.setStyleSheet(
-            f"color: {MAU_CHU};"
+        ten_ds.setStyleSheet(
+            "font-size: 14px;"
             "font-weight: 700;"
+            "color: #233247;"
         )
-
-        hang_ds.addWidget(nhan_ds)
+        hang_ds.addWidget(ten_ds)
         hang_ds.addStretch()
 
-        nut_lam_moi = QPushButton(
-            "Làm mới danh sách"
+        self.nut_mo = QPushButton(
+            "Mở / In biên bản"
         )
-        nut_lam_moi.setMinimumHeight(33)
-        nut_lam_moi.setStyleSheet(
-            STYLE_NUT
+        self.nut_mo.setStyleSheet(NUT_PHU)
+        self.nut_mo.clicked.connect(
+            self.mo_bien_ban
         )
+        hang_ds.addWidget(self.nut_mo)
 
+        nut_lam_moi = QPushButton(
+            "Làm mới"
+        )
+        nut_lam_moi.setStyleSheet(NUT_PHU)
         nut_lam_moi.clicked.connect(
             self.tai_danh_sach_su_co
         )
+        hang_ds.addWidget(nut_lam_moi)
 
-        hang_ds.addWidget(
-            nut_lam_moi
-        )
-
-        cot.addLayout(hang_ds)
+        cot_chinh.addLayout(hang_ds)
 
         self.bang_su_co = tao_bang(
             [
@@ -564,77 +435,61 @@ class GiaoDienXuLySuCo(QWidget):
                 "Ngày lập",
                 "Người xử lý",
                 "Trạng thái",
-                "Nội dung khách báo",
+                "Bồi thường",
+                "Biên bản",
             ],
-            180,
+            190,
         )
 
+        self.bang_su_co.itemSelectionChanged.connect(
+            self.cap_nhat_nut_mo_bien_ban
+        )
         self.bang_su_co.cellDoubleClicked.connect(
-            self.xem_chi_tiet
+            lambda _hang, _cot: self.mo_bien_ban()
         )
 
-        cot.addWidget(
-            self.bang_su_co
+        cot_chinh.addWidget(self.bang_su_co)
+        self.cap_nhat_nut_mo_bien_ban()
+
+    def _lam_moi_form(self):
+        self.o_noi_dung.clear()
+        self.tep_bien_ban = None
+        self.o_ten_tep.clear()
+        self.o_tien.setText("0")
+
+        self.xac_nhan_kiem_tra.setChecked(
+            False
+        )
+        self.xac_nhan_ky.setChecked(False)
+        self.xac_nhan_chi_tien.setChecked(
+            False
         )
 
-    def cap_nhat_tien(self, *_):
-        duoc_boi_thuong = (
-            self.o_trach_nhiem.currentData()
-            == "BaiXe"
-        )
-
-        self.o_tien.setEnabled(
-            duoc_boi_thuong
-        )
-
-        if (
-            not duoc_boi_thuong
-            and self.o_tien.text() != "0"
-        ):
-            self.o_tien.setText("0")
-
-        so_tien = int(
-            self.o_tien.text() or 0
-        )
-
+    def cap_nhat_xac_nhan_tien(self, *_):
         co_tien = (
-            duoc_boi_thuong
-            and so_tien > 0
+            int(self.o_tien.text() or 0) > 0
         )
 
-        self.o_nguoi_nhan.setEnabled(
-            co_tien
-        )
-
-        self.o_da_chi.setEnabled(
+        self.xac_nhan_chi_tien.setEnabled(
             co_tien
         )
 
         if not co_tien:
-            self.o_nguoi_nhan.clear()
-            self.o_da_chi.setChecked(False)
+            self.xac_nhan_chi_tien.setChecked(
+                False
+            )
 
-    def xoa_noi_dung(self):
-        for o in (
-            self.o_khach_bao,
-            self.o_kiem_tra,
-            self.o_thiet_hai,
-            self.o_ket_luan,
-            self.o_huong_xu_ly,
-        ):
-            o.clear()
-
-        self.o_trach_nhiem.setCurrentIndex(0)
-        self.o_tien.setText("0")
-        self.o_nguoi_nhan.clear()
-        self.o_da_chi.setChecked(False)
-
-    def tra_cuu_luot_gui(self):
+    def tra_cuu(self):
+        self.ma_luot_chon = None
         self.cac_luot = []
-        self.bang_luot.setRowCount(0)
 
-        self.nut_luu.setEnabled(False)
-        self.nhan_luot_chon.setText(
+        self.bang_luot.clearSelection()
+        self.bang_luot.setRowCount(0)
+        self.khung.setEnabled(False)
+
+        self._lam_moi_form()
+
+        self.nhan_luot.setText(
             "Chưa chọn lượt gửi."
         )
 
@@ -650,7 +505,7 @@ class GiaoDienXuLySuCo(QWidget):
                 len(self.cac_luot)
             )
 
-            for hang, luot in enumerate(
+            for i, luot in enumerate(
                 self.cac_luot
             ):
                 if (
@@ -658,166 +513,185 @@ class GiaoDienXuLySuCo(QWidget):
                     == "DangGui"
                 ):
                     trang_thai = "Đang gửi"
-
                 elif (
                     luot["TrangThaiLuot"]
                     == "DaRa"
                 ):
                     trang_thai = "Đã ra"
-
                 else:
-                    trang_thai = (
+                    trang_thai = str(
                         luot["TrangThaiLuot"]
                     )
 
-                gia_tri = [
+                if luot["MaBB"]:
+                    ho_so = "Đã có biên bản"
+                elif (
+                    luot["TrangThaiSuCo"]
+                    == "DaGiaiQuyet"
+                ):
+                    ho_so = "Đã giải quyết"
+                elif luot["MaSuCo"]:
+                    ho_so = "Đang xử lý"
+                else:
+                    ho_so = "Chưa có"
+
+                ds = [
                     luot["MaLuot"],
                     luot["BienSoVao"],
-                    luot["TenLoai"],
-                    ngay_gio(
-                        luot["GioVao"]
-                    ),
-                    ngay_gio(
-                        luot["GioRa"]
-                    ),
-                    trang_thai,
                     (
-                        luot["MaSuCo"]
-                        or "Chưa có"
+                        luot["TenLoai"]
+                        or luot["MaLoai"]
                     ),
+                    hien_ngay(luot["GioVao"]),
+                    hien_ngay(luot["GioRa"]),
+                    trang_thai,
+                    ho_so,
                 ]
 
-                for so_cot, v in enumerate(
-                    gia_tri
+                for j, gia_tri in enumerate(
+                    ds
                 ):
+                    item = QTableWidgetItem(
+                        str(gia_tri or "—")
+                    )
+                    item.setTextAlignment(
+                        Qt.AlignmentFlag.AlignCenter
+                    )
                     self.bang_luot.setItem(
-                        hang,
-                        so_cot,
-                        QTableWidgetItem(
-                            str(v or "")
-                        ),
+                        i, j, item
                     )
 
             if not self.cac_luot:
                 QMessageBox.information(
                     self,
                     "Không tìm thấy",
-                    "Không tìm thấy lượt gửi "
-                    "của biển số này.",
+                    "Không có lượt gửi cho "
+                    "biển số này.",
                 )
 
         except Exception as exc:
             QMessageBox.warning(
                 self,
-                "Lỗi tra cứu lượt gửi",
+                "Không thể tra cứu",
                 str(exc),
             )
 
-    def chon_luot_gui(self):
+    def chon_luot(self):
+        self.ma_luot_chon = None
+        self.khung.setEnabled(False)
+        self._lam_moi_form()
+
         hang = self.bang_luot.currentRow()
 
         if (
             hang < 0
             or hang >= len(self.cac_luot)
-            or not self.bang_luot.selectionModel()
-                .hasSelection()
+            or not self.bang_luot.selectedItems()
         ):
-            self.nut_luu.setEnabled(False)
             return
 
         luot = self.cac_luot[hang]
-
-        self.xoa_noi_dung()
 
         if (
             luot["TrangThaiLuot"]
             != "DangGui"
         ):
-            self.nhan_luot_chon.setText(
-                f"Lượt {luot['MaLuot']} "
-                "đã ra khỏi bãi — chỉ xem "
-                "lịch sử, không lập sự cố."
+            self.nhan_luot.setText(
+                f'Lượt {luot["MaLuot"]}: '
+                "Xe đã ra khỏi bãi. "
+                "Chỉ được tra cứu lịch sử, "
+                "không lập sự cố mới."
             )
-
-            self.nut_luu.setEnabled(False)
             return
 
         if (
-            luot["TrangThaiSuCo"]
-            == "DaGiaiQuyet"
+            luot["MaBB"]
+            or luot["TrangThaiSuCo"]
+                == "DaGiaiQuyet"
         ):
-            self.nhan_luot_chon.setText(
-                f"Lượt {luot['MaLuot']} "
-                f"đã có sự cố "
-                f"{luot['MaSuCo']} "
-                "được giải quyết."
-            )
-
-            self.nut_luu.setEnabled(False)
-            return
-
-        if luot["MaSuCo"]:
-            self.o_khach_bao.setPlainText(
-                luot["NoiDungSuCo"] or ""
-            )
-
-            self.nhan_luot_chon.setText(
-                f"Lượt {luot['MaLuot']} — "
-                "bổ sung kết quả cho sự cố "
-                f"cũ {luot['MaSuCo']}."
-            )
-
-        else:
-            self.nhan_luot_chon.setText(
-                f"Đang xử lý: "
-                f"{luot['MaLuot']} — "
-                f"{luot['BienSoVao']}"
-            )
-
-        self.nut_luu.setEnabled(True)
-
-    def luu_ho_so(self):
-        hang = self.bang_luot.currentRow()
-
-        if (
-            hang < 0
-            or hang >= len(self.cac_luot)
-        ):
-            QMessageBox.warning(
-                self,
-                "Chưa chọn lượt",
-                "Vui lòng chọn lượt gửi xe.",
+            self.nhan_luot.setText(
+                f'Lượt {luot["MaLuot"]} '
+                "đã có sự cố được giải quyết. "
             )
             return
 
-        luot = self.cac_luot[hang]
+        self.ma_luot_chon = luot["MaLuot"]
+        self.khung.setEnabled(True)
 
-        tien = int(
-            self.o_tien.text() or 0
+        self.nhan_luot.setText(
+            f'Đã chọn: {luot["BienSoVao"]} '
+            f'· lượt {luot["MaLuot"]} '
+            "· xe đang ở bãi. "
+            "Quản lý cần kiểm tra thực tế "
+            "trước khi lưu."
         )
 
-        if (
-            tien > 0
-            and not self.o_da_chi.isChecked()
-        ):
+    def chon_tep(self):
+        duong_dan, _ = (
+            QFileDialog.getOpenFileName(
+                self,
+                "Chọn biên bản giấy đã ký",
+                "",
+                "Biên bản (*.pdf *.jpg *.jpeg *.png)",
+            )
+        )
+
+        if duong_dan:
+            self.tep_bien_ban = duong_dan
+
+            self.o_ten_tep.setText(
+                Path(duong_dan).name
+            )
+
+            self.o_ten_tep.setToolTip(
+                duong_dan
+            )
+
+    def luu_ho_so(self):
+        if not self.ma_luot_chon:
             QMessageBox.warning(
                 self,
-                "Chưa chi trả",
-                "Chưa xác nhận chi tiền "
-                "nên chưa thể hoàn tất hồ sơ.",
+                "Chưa chọn xe",
+                "Chọn lượt gửi hợp lệ trước.",
             )
             return
+
+        if not self.tep_bien_ban:
+            QMessageBox.warning(
+                self,
+                "Thiếu biên bản",
+                "Chọn ảnh/PDF biên bản đã ký.",
+            )
+            return
+
+        so_tien = int(
+            self.o_tien.text() or "0"
+        )
+
+        if so_tien:
+            thong_tin_tien = (
+                "Đã bồi thường: "
+                f"{dinh_dang_tien(so_tien)}."
+            )
+        else:
+            thong_tin_tien = (
+                "Không phát sinh bồi thường."
+            )
 
         xac_nhan = QMessageBox.question(
             self,
             "Xác nhận hoàn tất",
             (
-                f"Lưu toàn bộ kết quả xử lý "
-                f"cho lượt {luot['MaLuot']}?\n"
-                "Sau khi lưu, hồ sơ được đánh "
-                "dấu Đã giải quyết và không "
-                "sửa trực tiếp."
+                f"Lưu biên bản cho lượt "
+                f"{self.ma_luot_chon} "
+                "và đánh dấu Đã giải quyết?\n"
+                + thong_tin_tien
             ),
+            (
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No
+            ),
+            QMessageBox.StandardButton.No,
         )
 
         if (
@@ -826,56 +700,55 @@ class GiaoDienXuLySuCo(QWidget):
         ):
             return
 
+        self.nut_luu.setEnabled(False)
+
         try:
-            ma_su_co = (
-                self.service.luu_ho_so_va_hoan_tat(
+            ket_qua = (
+                self.service.luu_bien_ban_hoan_tat(
                     nguoi_dung=self.nguoi_dung,
-                    ma_luot=luot["MaLuot"],
-                    noi_dung_khach_bao=(
-                        self.o_khach_bao.toPlainText()
+                    ma_luot=self.ma_luot_chon,
+                    noi_dung=self.o_noi_dung.toPlainText(),
+                    tep_bien_ban=self.tep_bien_ban,
+                    da_kiem_tra=(
+                        self.xac_nhan_kiem_tra.isChecked()
                     ),
-                    ket_qua_kiem_tra=(
-                        self.o_kiem_tra.toPlainText()
+                    da_ky=(
+                        self.xac_nhan_ky.isChecked()
                     ),
-                    thiet_hai=(
-                        self.o_thiet_hai.toPlainText()
+                    so_tien_boi_thuong=(
+                        self.o_tien.text() or "0"
                     ),
-                    ket_luan=(
-                        self.o_ket_luan.toPlainText()
-                    ),
-                    trach_nhiem=(
-                        self.o_trach_nhiem.currentData()
-                    ),
-                    huong_giai_quyet=(
-                        self.o_huong_xu_ly.toPlainText()
-                    ),
-                    so_tien_boi_thuong=tien,
-                    ten_nguoi_nhan=(
-                        self.o_nguoi_nhan.text()
-                    ),
-                    da_chi_tra=(
-                        self.o_da_chi.isChecked()
+                    da_chi_tien=(
+                        self.xac_nhan_chi_tien.isChecked()
                     ),
                 )
             )
 
             self.tai_danh_sach_su_co()
-            self.tra_cuu_luot_gui()
-            self.xoa_noi_dung()
+            self.tra_cuu()
 
             QMessageBox.information(
                 self,
-                "Đã hoàn tất",
-                f"Hồ sơ {ma_su_co} "
-                "đã được lưu thành công.",
+                "Đã lưu thành công",
+                (
+                    f'Đã hoàn tất sự cố '
+                    f'{ket_qua["MaSuCo"]}.\n'
+                    f'Biên bản: '
+                    f'{ket_qua["MaBB"]}.\n'
+                    f'Bồi thường đã chi: '
+                    f'{dinh_dang_tien(ket_qua["SoTien"])}.'
+                ),
             )
 
         except Exception as exc:
             QMessageBox.warning(
                 self,
-                "Không thể lưu hồ sơ",
+                "Không thể hoàn tất sự cố",
                 str(exc),
             )
+
+        finally:
+            self.nut_luu.setEnabled(True)
 
     def tai_danh_sach_su_co(self):
         try:
@@ -889,140 +762,115 @@ class GiaoDienXuLySuCo(QWidget):
                 len(self.cac_su_co)
             )
 
-            for hang, sc in enumerate(
+            for i, su_co in enumerate(
                 self.cac_su_co
             ):
-                tt = {
+                trang_thai = {
                     "DaGiaiQuyet": "Đã giải quyết",
-                    "MoiTiepNhan": "Mới tiếp nhận",
                     "DangXuLy": "Đang xử lý",
+                    "MoiTiepNhan": "Mới tiếp nhận",
                 }.get(
-                    sc["TrangThai"],
-                    sc["TrangThai"],
+                    su_co["TrangThai"],
+                    su_co["TrangThai"],
                 )
 
-                ds = [
-                    sc["MaSuCo"],
-                    (
-                        sc["BienSoBao"]
-                        or sc["BienSoVao"]
+                gia_tri = [
+                    su_co["MaSuCo"],
+                    su_co["BienSoVao"],
+                    hien_ngay(
+                        su_co["NgayLap"]
+                        or su_co["NgayBao"],
+                        False,
                     ),
-                    ngay_gio(
-                        sc["NgayBao"]
+                    su_co["NguoiXuLy"] or "—",
+                    trang_thai,
+                    dinh_dang_tien(
+                        su_co["TienBoiThuong"]
                     ),
                     (
-                        sc["NguoiXuLy"]
-                        or "—"
-                    ),
-                    tt,
-                    (
-                        sc["NoiDung"]
-                        or ""
+                        "Có tệp"
+                        if su_co["DuongDanTep"]
+                        else "Chưa có"
                     ),
                 ]
 
-                for so_cot, v in enumerate(ds):
-                    self.bang_su_co.setItem(
-                        hang,
-                        so_cot,
-                        QTableWidgetItem(
-                            str(v)
-                        ),
+                for j, noi_dung in enumerate(
+                    gia_tri
+                ):
+                    item = QTableWidgetItem(
+                        str(noi_dung or "—")
                     )
+                    item.setTextAlignment(
+                        Qt.AlignmentFlag.AlignCenter
+                    )
+
+                    if j == 0:
+                        item.setToolTip(
+                            su_co["NoiDung"] or ""
+                        )
+
+                    self.bang_su_co.setItem(
+                        i, j, item
+                    )
+
+            self.cap_nhat_nut_mo_bien_ban()
 
         except Exception as exc:
             QMessageBox.warning(
                 self,
-                "Lỗi danh sách sự cố",
+                "Không tải được hồ sơ",
                 str(exc),
             )
 
-    def xem_chi_tiet(
-        self,
-        hang,
-        _cot,
-    ):
-        if not 0 <= hang < len(self.cac_su_co):
-            return
+    def cap_nhat_nut_mo_bien_ban(self):
+        hang = self.bang_su_co.currentRow()
 
-        ma = (
-            self.cac_su_co[hang]["MaSuCo"]
+        co_tep = (
+            0 <= hang < len(self.cac_su_co)
+            and bool(
+                self.cac_su_co[hang].get(
+                    "DuongDanTep"
+                )
+            )
+            and bool(
+                self.bang_su_co.selectedItems()
+            )
         )
 
+        self.nut_mo.setEnabled(co_tep)
+
+    def mo_bien_ban(self):
+        hang = self.bang_su_co.currentRow()
+
+        if not (
+            0 <= hang < len(self.cac_su_co)
+        ):
+            return
+
         try:
-            ct = (
-                self.service.lay_chi_tiet_su_co(
-                    self.nguoi_dung,
-                    ma,
+            tep = (
+                self.service.duong_dan_bien_ban(
+                    self.cac_su_co[hang].get(
+                        "DuongDanTep"
+                    )
                 )
             )
 
-            sc = ct["su_co"]
-            bb = ct["bien_ban"] or {}
-            pc = ct["phieu_chi"] or {}
-
-            hien_thi = (
-                f"Mã sự cố: {ma}\n"
-                f"Mã lượt: "
-                f"{sc.get('MaLuot', '—')}\n"
-                f"Biển số: "
-                f"{sc.get('BienSoBao') or '—'}\n"
-                f"Ngày lập: "
-                f"{ngay_gio(sc.get('NgayBao'))}\n"
-                f"Trạng thái: "
-                f"{sc.get('TrangThai', '—')}\n\n"
-                f"NỘI DUNG KHÁCH BÁO\n"
-                f"{sc.get('NoiDung') or '—'}\n\n"
-                f"KẾT QUẢ KIỂM TRA\n"
-                f"{bb.get('KetQuaKiemTra') or '—'}\n\n"
-                f"THIỆT HẠI\n"
-                f"{bb.get('MucDoThietHai') or '—'}\n\n"
-                f"KẾT LUẬN VÀ HƯỚNG GIẢI QUYẾT\n"
-                f"{bb.get('KetLuan') or '—'}\n\n"
-                f"TIỀN BỒI THƯỜNG\n"
-                f"{int(pc.get('SoTien') or 0):,} đ\n"
-                f"Người nhận: "
-                f"{pc.get('TenNguoiNhan') or pc.get('NguoiNhan') or '—'}"
+            mo_duoc = QDesktopServices.openUrl(
+                QUrl.fromLocalFile(
+                    str(tep)
+                )
             )
 
-            hop = QDialog(self)
-            hop.setWindowTitle(
-                f"Chi tiết sự cố {ma}"
-            )
-            hop.resize(620, 540)
-
-            cot = QVBoxLayout(hop)
-
-            van_ban = QPlainTextEdit()
-            van_ban.setReadOnly(True)
-            van_ban.setPlainText(
-                hien_thi
-            )
-
-            cot.addWidget(
-                van_ban
-            )
-
-            dong = QPushButton(
-                "Đóng"
-            )
-            dong.setStyleSheet(
-                STYLE_NUT
-            )
-            dong.clicked.connect(
-                hop.accept
-            )
-
-            cot.addWidget(
-                dong,
-                alignment=Qt.AlignmentFlag.AlignRight,
-            )
-
-            hop.exec()
+            if not mo_duoc:
+                raise LoiXuLySuCo(
+                    "Không thể mở tệp bằng "
+                    "ứng dụng mặc định."
+                )
 
         except Exception as exc:
             QMessageBox.warning(
                 self,
-                "Không thể xem chi tiết",
+                "Không mở được biên bản",
                 str(exc),
             )

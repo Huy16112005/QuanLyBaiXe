@@ -1,6 +1,10 @@
 
 """Cửa sổ nhân viên tại các trạm V1, V2, R1, R2."""
+from PyQt6.QtCore import QTimer
 
+from app.services.dong_bo_suc_chua import (
+    LuongDongBoSucChua,
+)
 from PyQt6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -77,6 +81,25 @@ class GiaoDienNhanVien(QWidget):
 
         self.tao_giao_dien()
         self.cap_nhat_tram()
+        
+        # Nhận cập nhật ngay khi chỗ đỗ thay đổi.
+        self.luong_dong_bo = LuongDongBoSucChua(self)
+
+        self.luong_dong_bo.cho_dau_thay_doi.connect(
+            self.cap_nhat_suc_chua_tu_dong
+        )
+
+        self.luong_dong_bo.start()
+
+        # Dự phòng khi mạng mất tín hiệu thông báo.
+        self.hen_gio_suc_chua = QTimer(self)
+        self.hen_gio_suc_chua.setInterval(15_000)
+
+        self.hen_gio_suc_chua.timeout.connect(
+            self.cap_nhat_suc_chua_tu_dong
+        )
+
+        self.hen_gio_suc_chua.start()
 
     def tao_giao_dien(self):
         cot = QVBoxLayout(self)
@@ -243,3 +266,28 @@ class GiaoDienNhanVien(QWidget):
     def dang_xuat(self):
         self.xu_ly_dang_xuat()
         self.close()
+        
+    def cap_nhat_suc_chua_tu_dong(self):
+        """Tự cập nhật chỗ trống khi đang xem cổng vào."""
+
+        if self.giao_dien_vao is None:
+            return
+
+        if (
+            self.khu_nghiep_vu.currentWidget()
+            is self.giao_dien_vao
+        ):
+            self.giao_dien_vao.lam_moi_cho_trong()
+
+
+    def closeEvent(self, event):
+        """Dừng bộ lắng nghe khi đóng cửa sổ."""
+
+        if hasattr(self, "hen_gio_suc_chua"):
+            self.hen_gio_suc_chua.stop()
+
+        if hasattr(self, "luong_dong_bo"):
+            self.luong_dong_bo.requestInterruption()
+            self.luong_dong_bo.wait(6000)
+
+        super().closeEvent(event)

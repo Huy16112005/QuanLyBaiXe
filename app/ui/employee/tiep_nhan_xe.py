@@ -410,17 +410,6 @@ class GiaoDienTiepNhanXe(QWidget):
             self.nut_tiep_nhan
         )
 
-        self.nut_lam_moi = PushButton(
-            "Cập nhật số chỗ trống"
-        )
-        self.nut_lam_moi.setMinimumHeight(34)
-        self.nut_lam_moi.clicked.connect(
-            self.lam_moi_cho_trong
-        )
-        bo_cuc_thao_tac.addWidget(
-            self.nut_lam_moi
-        )
-
         # Thong bao ket qua
         self.thong_bao = QLabel("")
         self.thong_bao.setWordWrap(True)

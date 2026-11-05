@@ -1,46 +1,40 @@
 
-"""Xử lý sự cố: lưu sự cố, biên bản và phiếu chi cùng một giao dịch."""
+"""Xử lý sự cố đã xác minh, có biên bản giấy đã ký.
+
+Không thay đổi trạng thái xe, thẻ RFID hoặc chỗ đỗ.
+"""
 
 import re
-from decimal import Decimal, InvalidOperation
+import shutil
+from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy import (
-    MetaData,
-    Table,
-    func,
-    insert,
-    inspect,
-    select,
-    text,
-)
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlalchemy.sql.sqltypes import Integer, Numeric, String
 
 from app.database.ket_noi import SessionLocal
 
 
+GOC_DU_AN = Path(__file__).resolve().parents[2]
+THU_MUC_BIEN_BAN = GOC_DU_AN / "data" / "bien_ban_su_co"
+GIOI_HAN_TEP = 15 * 1024 * 1024
+
+
 class LoiXuLySuCo(Exception):
-    """Lỗi nghiệp vụ xử lý sự cố."""
+    pass
 
 
 class XuLySuCoService:
     @staticmethod
-    def _kiem_tra_quan_ly(session, nguoi_dung):
+    def _kiem_tra_quyen(session, nguoi_dung):
         nguoi_dung = nguoi_dung or {}
 
         if nguoi_dung.get("VaiTro") != "QuanLy":
             raise LoiXuLySuCo(
-                "Chỉ tài khoản quản lý được xử lý sự cố."
+                "Chỉ quản lý được giải quyết sự cố."
             )
 
-        ma_tk = nguoi_dung.get("MaTK")
         ma_nv = nguoi_dung.get("MaNV")
-
-        if not ma_tk or not ma_nv:
-            raise LoiXuLySuCo(
-                "Phiên đăng nhập không hợp lệ."
-            )
 
         hop_le = session.execute(
             text("""
@@ -55,21 +49,20 @@ class XuLySuCoService:
                   AND nv."TrangThaiLamViec" = 'DangLam'
             """),
             {
-                "ma_tk": ma_tk,
+                "ma_tk": nguoi_dung.get("MaTK"),
                 "ma_nv": ma_nv,
             },
         ).first()
 
         if not hop_le:
             raise LoiXuLySuCo(
-                "Tài khoản quản lý đã bị khóa "
-                "hoặc không còn hợp lệ."
+                "Phiên đăng nhập quản lý không hợp lệ."
             )
 
         return ma_nv
 
     @staticmethod
-    def _bien_so(bien_so):
+    def _chuan_hoa_bien_so(bien_so):
         return re.sub(
             r"[^A-Z0-9]",
             "",
@@ -77,185 +70,107 @@ class XuLySuCoService:
         )
 
     @staticmethod
-    def _bang(session, ten):
-        ket_noi = session.connection()
-
-        if not inspect(ket_noi).has_table(ten):
-            raise LoiXuLySuCo(
-                f"CSDL chưa có bảng {ten}."
-            )
-
-        return Table(
-            ten,
-            MetaData(),
-            autoload_with=ket_noi,
-        )
-
-    @staticmethod
-    def _them_neu_co(
-        bang,
-        du_lieu,
-        ten_cot,
-        gia_tri,
-    ):
-        if ten_cot in bang.c:
-            du_lieu[ten_cot] = gia_tri
-
-    @staticmethod
-    def _them_cot_dau_tien(
-        bang,
-        du_lieu,
-        cac_ten,
-        gia_tri,
-    ):
-        for ten in cac_ten:
-            if ten in bang.c:
-                du_lieu[ten] = gia_tri
-                return ten
-
-        return None
-
-    @staticmethod
-    def _tao_khoa_chinh(
-        bang,
-        du_lieu,
-        tien_to,
-    ):
-        """Tạo mã cho khóa chính chuỗi nếu DB không tự cấp."""
-
-        cac_khoa = list(
-            bang.primary_key.columns
-        )
-
-        if len(cac_khoa) != 1:
-            return
-
-        cot = cac_khoa[0]
-
-        if (
-            cot.name in du_lieu
-            or cot.server_default is not None
-            or cot.identity
-        ):
-            return
-
-        if isinstance(
-            cot.type,
-            (Integer, Numeric),
-        ):
-            return
-
-        if isinstance(cot.type, String):
-            chieu_dai = (
-                cot.type.length or 64
-            )
-
-            ma = (
-                tien_to
-                + uuid4().hex.upper()
-            )
-
-            if chieu_dai < 8:
-                raise LoiXuLySuCo(
-                    f"Cột {bang.name}.{cot.name} "
-                    "quá ngắn để tạo mã an toàn."
-                )
-
-            du_lieu[cot.name] = (
-                ma[:chieu_dai]
-            )
-
-    @staticmethod
-    def _kiem_tra_cot_bat_buoc(
-        bang,
-        du_lieu,
-    ):
-        thieu = []
-
-        for cot in bang.columns:
-            if cot.name in du_lieu:
-                continue
-
-            if (
-                not cot.nullable
-                and cot.default is None
-                and cot.server_default is None
-                and cot.identity is None
-                and cot.computed is None
-            ):
-                thieu.append(
-                    cot.name
-                )
-
-        if thieu:
-            raise LoiXuLySuCo(
-                f"Bảng {bang.name} còn cột "
-                "bắt buộc chưa được ánh xạ: "
-                f"{', '.join(thieu)}. "
-                "Hãy gửi cấu trúc bảng để "
-                "chỉnh đúng, không nên "
-                "tự thêm dữ liệu giả."
-            )
-
-    @staticmethod
-    def _tao_ma_su_co(session):
-        session.execute(
+    def _kiem_tra_cot_tep(session):
+        ton_tai = session.execute(
             text("""
-                SELECT pg_advisory_xact_lock(
-                    48120518
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM information_schema.columns
+                    WHERE table_schema = 'public'
+                      AND table_name = 'BIEN_BAN_SU_CO'
+                      AND column_name = 'DuongDanTep'
                 )
-            """)
-        )
-
-        so_lon_nhat = session.execute(
-            text("""
-                SELECT COALESCE(
-                    MAX(
-                        SUBSTRING(
-                            "MaSuCo" FROM 3
-                        )::INTEGER
-                    ),
-                    0
-                )
-                FROM "SU_CO"
-                WHERE "MaSuCo" ~ '^SC[0-9]+$'
             """)
         ).scalar_one()
 
-        return (
-            f"SC{so_lon_nhat + 1:03d}"
+        if not ton_tai:
+            raise LoiXuLySuCo(
+                'CSDL thiếu BIEN_BAN_SU_CO."DuongDanTep". '
+                "Hãy chạy lệnh ALTER TABLE trong DBeaver."
+            )
+
+    @staticmethod
+    def _kiem_tra_tep(duong_dan):
+        tep = Path(
+            str(duong_dan or "")
+        ).expanduser()
+
+        if not tep.is_file():
+            raise LoiXuLySuCo(
+                "Bạn chưa chọn tệp biên bản hợp lệ."
+            )
+
+        kich_thuoc = tep.stat().st_size
+
+        if not 0 < kich_thuoc <= GIOI_HAN_TEP:
+            raise LoiXuLySuCo(
+                "Tệp phải có nội dung và không quá 15 MB."
+            )
+
+        duoi = tep.suffix.lower()
+
+        if duoi not in (
+            ".pdf",
+            ".jpg",
+            ".jpeg",
+            ".png",
+        ):
+            raise LoiXuLySuCo(
+                "Chỉ nhận PDF, JPG, JPEG hoặc PNG."
+            )
+
+        with tep.open("rb") as f:
+            dau = f.read(12)
+
+        hop_le = (
+            (
+                duoi == ".pdf"
+                and dau.startswith(b"%PDF-")
+            )
+            or (
+                duoi == ".png"
+                and dau.startswith(b"\x89PNG\r\n\x1a\n")
+            )
+            or (
+                duoi in (".jpg", ".jpeg")
+                and dau.startswith(b"\xff\xd8\xff")
+            )
         )
+
+        if not hop_le:
+            raise LoiXuLySuCo(
+                "Định dạng thực tế của tệp không hợp lệ."
+            )
+
+        return tep
 
     def tra_cuu_xe_bao_su_co(
         self,
         nguoi_dung,
         bien_so,
     ):
-        bs = self._bien_so(
+        bien_so_chuan = self._chuan_hoa_bien_so(
             bien_so
         )
 
-        if not 4 <= len(bs) <= 20:
+        if not 4 <= len(bien_so_chuan) <= 20:
             raise LoiXuLySuCo(
-                "Biển số xe không hợp lệ."
+                "Nhập biển số hợp lệ để tra cứu."
             )
 
         with SessionLocal() as session:
-            self._kiem_tra_quan_ly(
+            self._kiem_tra_quyen(
                 session,
                 nguoi_dung,
             )
 
-            dong = session.execute(
+            rows = session.execute(
                 text("""
                     SELECT
                         lg."MaLuot",
                         lg."BienSoVao",
                         lg."MaLoai",
-                        COALESCE(
-                            lx."TenLoai",
-                            lg."MaLoai"
-                        ) AS "TenLoai",
+                        lx."TenLoai",
                         lg."GioVao",
                         lg."GioRa",
                         lg."TrangThai"
@@ -263,24 +178,18 @@ class XuLySuCoService:
                         sc."MaSuCo",
                         sc."TrangThai"
                             AS "TrangThaiSuCo",
-                        sc."NoiDung"
-                            AS "NoiDungSuCo"
+                        bb."MaBB"
 
                     FROM "LUOT_GUI" lg
 
                     LEFT JOIN "LOAI_XE" lx
                         ON lx."MaLoai" = lg."MaLoai"
 
-                    LEFT JOIN LATERAL (
-                        SELECT
-                            "MaSuCo",
-                            "TrangThai",
-                            "NoiDung"
-                        FROM "SU_CO"
-                        WHERE "MaLuot" = lg."MaLuot"
-                        ORDER BY "NgayBao" DESC
-                        LIMIT 1
-                    ) sc ON TRUE
+                    LEFT JOIN "SU_CO" sc
+                        ON sc."MaLuot" = lg."MaLuot"
+
+                    LEFT JOIN "BIEN_BAN_SU_CO" bb
+                        ON bb."MaSuCo" = sc."MaSuCo"
 
                     WHERE UPPER(
                         REGEXP_REPLACE(
@@ -291,40 +200,43 @@ class XuLySuCoService:
                             '',
                             'g'
                         )
-                    ) = :bs
+                    ) = :bien_so
 
                     ORDER BY lg."GioVao" DESC
-                    LIMIT 100
+                    LIMIT 50
                 """),
-                {"bs": bs},
+                {"bien_so": bien_so_chuan},
             ).mappings().all()
 
             return [
-                dict(x) for x in dong
+                dict(row) for row in rows
             ]
 
-    def lay_danh_sach_su_co(
-        self,
-        nguoi_dung,
-    ):
+    def lay_danh_sach_su_co(self, nguoi_dung):
         with SessionLocal() as session:
-            self._kiem_tra_quan_ly(
+            self._kiem_tra_quyen(
                 session,
                 nguoi_dung,
             )
 
-            dong = session.execute(
+            self._kiem_tra_cot_tep(session)
+
+            rows = session.execute(
                 text("""
                     SELECT
                         sc."MaSuCo",
                         sc."MaLuot",
-                        sc."BienSoBao",
-                        sc."NgayBao",
+                        lg."BienSoVao",
                         sc."NoiDung",
                         sc."TrangThai",
-                        lg."BienSoVao",
-                        nv."HoTen"
-                            AS "NguoiXuLy"
+                        sc."NgayBao",
+                        nv."HoTen" AS "NguoiXuLy",
+                        bb."MaBB",
+                        bb."DuongDanTep",
+                        bb."NgayLap",
+                        COALESCE(
+                            pc."TienBoiThuong", 0
+                        ) AS "TienBoiThuong"
 
                     FROM "SU_CO" sc
 
@@ -332,8 +244,20 @@ class XuLySuCoService:
                         ON lg."MaLuot" = sc."MaLuot"
 
                     LEFT JOIN "NHAN_VIEN" nv
-                        ON nv."MaNV" =
-                            sc."MaNVTiepNhan"
+                        ON nv."MaNV" = sc."MaNVTiepNhan"
+
+                    LEFT JOIN "BIEN_BAN_SU_CO" bb
+                        ON bb."MaSuCo" = sc."MaSuCo"
+
+                    LEFT JOIN LATERAL (
+                        SELECT
+                            SUM(p."SoTien")
+                                AS "TienBoiThuong"
+                        FROM "PHIEU_CHI" p
+                        WHERE p."MaBB" = bb."MaBB"
+                          AND p."TrangThaiDuyet"
+                              = 'DaDuyet'
+                    ) pc ON TRUE
 
                     ORDER BY
                         sc."NgayBao" DESC,
@@ -344,285 +268,147 @@ class XuLySuCoService:
             ).mappings().all()
 
             return [
-                dict(x) for x in dong
+                dict(row) for row in rows
             ]
 
-    def lay_chi_tiet_su_co(
-        self,
-        nguoi_dung,
-        ma_su_co,
-    ):
-        with SessionLocal() as session:
-            self._kiem_tra_quan_ly(
-                session,
-                nguoi_dung,
-            )
-
-            su_co = session.execute(
-                text("""
-                    SELECT *
-                    FROM "SU_CO"
-                    WHERE "MaSuCo" = :ma
-                """),
-                {"ma": ma_su_co},
-            ).mappings().first()
-
-            if not su_co:
-                raise LoiXuLySuCo(
-                    "Không tìm thấy sự cố này."
-                )
-
-            ket_qua = {
-                "su_co": dict(su_co),
-                "bien_ban": None,
-                "phieu_chi": None,
-            }
-
-            bb = self._bang(
-                session,
-                "BIEN_BAN_SU_CO",
-            )
-
-            if "MaSuCo" not in bb.c:
-                raise LoiXuLySuCo(
-                    "BIEN_BAN_SU_CO cần cột "
-                    "MaSuCo để truy xuất hồ sơ."
-                )
-
-            bien_ban = session.execute(
-                select(bb)
-                .where(
-                    bb.c.MaSuCo
-                    == ma_su_co
-                )
-                .limit(1)
-            ).mappings().first()
-
-            if bien_ban:
-                ket_qua["bien_ban"] = (
-                    dict(bien_ban)
-                )
-
-            pc = self._bang(
-                session,
-                "PHIEU_CHI",
-            )
-
-            if "MaSuCo" in pc.c:
-                phieu = session.execute(
-                    select(pc)
-                    .where(
-                        pc.c.MaSuCo
-                        == ma_su_co
-                    )
-                    .limit(1)
-                ).mappings().first()
-
-            else:
-                phieu = None
-
-                if bien_ban:
-                    for ten in (
-                        "MaBBSC",
-                        "MaBienBan",
-                    ):
-                        if (
-                            ten in bb.c
-                            and ten in pc.c
-                        ):
-                            phieu = session.execute(
-                                select(pc)
-                                .where(
-                                    pc.c[ten]
-                                    == bien_ban[ten]
-                                )
-                                .limit(1)
-                            ).mappings().first()
-
-                            break
-
-            if phieu:
-                ket_qua["phieu_chi"] = (
-                    dict(phieu)
-                )
-
-            return ket_qua
-
-    def luu_ho_so_va_hoan_tat(
+    def luu_bien_ban_hoan_tat(
         self,
         nguoi_dung,
         ma_luot,
-        noi_dung_khach_bao,
-        ket_qua_kiem_tra,
-        thiet_hai,
-        ket_luan,
-        trach_nhiem,
-        huong_giai_quyet,
-        so_tien_boi_thuong,
-        ten_nguoi_nhan="",
-        da_chi_tra=False,
+        noi_dung,
+        tep_bien_ban,
+        da_kiem_tra,
+        da_ky,
+        so_tien_boi_thuong=0,
+        da_chi_tien=False,
     ):
         ma_luot = str(
             ma_luot or ""
         ).strip()
 
-        noi_dung_khach_bao = str(
-            noi_dung_khach_bao or ""
-        ).strip()
-
-        ket_qua_kiem_tra = str(
-            ket_qua_kiem_tra or ""
-        ).strip()
-
-        thiet_hai = str(
-            thiet_hai or ""
-        ).strip()
-
-        ket_luan = str(
-            ket_luan or ""
-        ).strip()
-
-        huong_giai_quyet = str(
-            huong_giai_quyet or ""
-        ).strip()
-
-        ten_nguoi_nhan = str(
-            ten_nguoi_nhan or ""
+        noi_dung = str(
+            noi_dung or ""
         ).strip()
 
         if not ma_luot:
             raise LoiXuLySuCo(
-                "Chưa chọn lượt gửi xe."
+                "Vui lòng chọn một lượt gửi."
             )
 
-        for nhan, noi_dung in (
-            (
-                "Nội dung khách báo",
-                noi_dung_khach_bao,
-            ),
-            (
-                "Kết quả kiểm tra",
-                ket_qua_kiem_tra,
-            ),
-            (
-                "Thiệt hại ghi nhận",
-                thiet_hai,
-            ),
-            (
-                "Kết luận",
-                ket_luan,
-            ),
-            (
-                "Hướng giải quyết",
-                huong_giai_quyet,
-            ),
-        ):
-            if len(noi_dung) < 8:
-                raise LoiXuLySuCo(
-                    f"{nhan} phải có "
-                    "ít nhất 8 ký tự."
-                )
-
-            if len(noi_dung) > 1900:
-                raise LoiXuLySuCo(
-                    f"{nhan} không được "
-                    "quá 1.900 ký tự."
-                )
-
-        if trach_nhiem not in (
-            "BaiXe",
-            "KhongPhaiBaiXe",
-        ):
+        if not 8 <= len(noi_dung) <= 1000:
             raise LoiXuLySuCo(
-                "Vui lòng kết luận "
-                "bên chịu trách nhiệm."
+                "Nội dung tóm tắt cần từ 8 "
+                "đến 1.000 ký tự."
             )
 
-        try:
-            so_tien = Decimal(
-                str(
-                    so_tien_boi_thuong
-                    or 0
-                )
-            )
-        except (
-            ValueError,
-            InvalidOperation,
-        ) as exc:
+        if not da_kiem_tra:
             raise LoiXuLySuCo(
-                "Số tiền bồi thường không hợp lệ."
-            ) from exc
+                "Quản lý phải xác nhận "
+                "đã kiểm tra hiện trường."
+            )
 
-        if (
-            not so_tien.is_finite()
-            or so_tien < 0
-            or so_tien
-            != so_tien.to_integral_value()
+        if not da_ky:
+            raise LoiXuLySuCo(
+                "Biên bản phải có chữ ký "
+                "xác nhận của hai bên."
+            )
+
+        chuoi_tien = str(
+            so_tien_boi_thuong or "0"
+        ).strip()
+
+        if not re.fullmatch(
+            r"\d{1,12}",
+            chuoi_tien,
         ):
             raise LoiXuLySuCo(
                 "Tiền bồi thường phải là "
                 "số nguyên không âm."
             )
 
-        if so_tien > 0:
-            if trach_nhiem != "BaiXe":
-                raise LoiXuLySuCo(
-                    "Chỉ lập phiếu chi khi "
-                    "bãi xe chịu trách nhiệm."
-                )
+        so_tien = int(chuoi_tien)
 
-            if not ten_nguoi_nhan:
-                raise LoiXuLySuCo(
-                    "Phải nhập tên người "
-                    "nhận tiền bồi thường."
-                )
+        if so_tien > 0 and not da_chi_tien:
+            raise LoiXuLySuCo(
+                "Phải xác nhận đã chi "
+                "và khách đã nhận tiền."
+            )
 
-            if not da_chi_tra:
-                raise LoiXuLySuCo(
-                    "Chỉ hoàn tất khi đã thực sự "
-                    "chi trả tiền bồi thường."
-                )
+        tep_nguon = self._kiem_tra_tep(
+            tep_bien_ban
+        )
+
+        ma_moi = (
+            "SC" + uuid4().hex[:18].upper()
+        )
+
+        ma_bb = (
+            "BB" + uuid4().hex[:18].upper()
+        )
+
+        ma_phieu_chi = (
+            "PC" + uuid4().hex[:18].upper()
+            if so_tien
+            else None
+        )
+
+        ten_tep = (
+            ma_bb + tep_nguon.suffix.lower()
+        )
+
+        duong_dan_tuong_doi = str(
+            Path("data")
+            / "bien_ban_su_co"
+            / ten_tep
+        )
+
+        tep_da_luu = (
+            THU_MUC_BIEN_BAN / ten_tep
+        )
+
+        da_sao_chep = False
 
         try:
             with SessionLocal.begin() as session:
-                ma_nv = (
-                    self._kiem_tra_quan_ly(
-                        session,
-                        nguoi_dung,
-                    )
+                ma_nv = self._kiem_tra_quyen(
+                    session,
+                    nguoi_dung,
                 )
 
+                self._kiem_tra_cot_tep(session)
+
+                # Khóa lượt gửi để tránh
+                # hai quản lý lập trùng.
                 luot = session.execute(
                     text("""
                         SELECT
                             "MaLuot",
                             "BienSoVao",
-                            "TrangThai"
+                            "TrangThai",
+                            "GioRa"
                         FROM "LUOT_GUI"
                         WHERE "MaLuot" = :ma_luot
                         FOR UPDATE
                     """),
-                    {
-                        "ma_luot": ma_luot
-                    },
+                    {"ma_luot": ma_luot},
                 ).mappings().first()
 
                 if luot is None:
                     raise LoiXuLySuCo(
-                        "Lượt gửi xe không tồn tại."
+                        "Lượt gửi không tồn tại."
                     )
 
                 if (
-                    luot["TrangThai"]
-                    != "DangGui"
+                    luot["TrangThai"] != "DangGui"
+                    or luot["GioRa"] is not None
                 ):
                     raise LoiXuLySuCo(
                         "Xe đã ra khỏi bãi. "
-                        "Không lập hồ sơ sự cố "
-                        "mới cho lượt này."
+                        "Không lập hồ sơ mới "
+                        "theo quy trình này."
                     )
 
-                hien_co = session.execute(
+                su_co_cu = session.execute(
                     text("""
                         SELECT
                             "MaSuCo",
@@ -631,348 +417,227 @@ class XuLySuCoService:
                         WHERE "MaLuot" = :ma_luot
                         FOR UPDATE
                     """),
-                    {
-                        "ma_luot": ma_luot
-                    },
-                ).mappings().all()
+                    {"ma_luot": ma_luot},
+                ).mappings().first()
 
-                if len(hien_co) > 1:
-                    raise LoiXuLySuCo(
-                        "Lượt gửi này có nhiều "
-                        "sự cố cũ. Cần kiểm tra "
-                        "trước khi lưu."
+                if su_co_cu:
+                    ma_su_co = (
+                        su_co_cu["MaSuCo"]
                     )
 
-                if (
-                    hien_co
-                    and hien_co[0]["TrangThai"]
-                    == "DaGiaiQuyet"
-                ):
-                    raise LoiXuLySuCo(
-                        "Lượt gửi này đã có "
-                        "sự cố được giải quyết."
-                    )
-
-                sc = self._bang(
-                    session,
-                    "SU_CO",
-                )
-
-                bb = self._bang(
-                    session,
-                    "BIEN_BAN_SU_CO",
-                )
-
-                pc = (
-                    self._bang(
-                        session,
-                        "PHIEU_CHI",
-                    )
-                    if so_tien > 0
-                    else None
-                )
-
-                if "MaSuCo" not in bb.c:
-                    raise LoiXuLySuCo(
-                        "BIEN_BAN_SU_CO thiếu "
-                        "cột MaSuCo."
-                    )
-
-                if (
-                    "KetQuaKiemTra"
-                    not in bb.c
-                    or "KetLuan" not in bb.c
-                ):
-                    raise LoiXuLySuCo(
-                        "BIEN_BAN_SU_CO cần cột "
-                        "KetQuaKiemTra và KetLuan."
-                    )
-
-                if "MucDoThietHai" not in bb.c:
-                    raise LoiXuLySuCo(
-                        "BIEN_BAN_SU_CO cần cột "
-                        "MucDoThietHai."
-                    )
-
-                ma_su_co = (
-                    hien_co[0]["MaSuCo"]
-                    if hien_co
-                    else self._tao_ma_su_co(
-                        session
-                    )
-                )
-
-                if not hien_co:
-                    du_lieu_sc = {
-                        "MaSuCo": ma_su_co,
-                        "MaLuot": ma_luot,
-                    }
-
-                    for ten, gia_tri in (
-                        ("MaNVTiepNhan", ma_nv),
-                        ("NgayBao", func.now()),
-                        (
-                            "BienSoBao",
-                            luot["BienSoVao"],
-                        ),
-                        (
-                            "NoiDung",
-                            noi_dung_khach_bao,
-                        ),
-                        (
-                            "TrangThai",
-                            "DaGiaiQuyet",
-                        ),
+                    if (
+                        su_co_cu["TrangThai"]
+                        == "DaGiaiQuyet"
                     ):
-                        self._them_neu_co(
-                            sc,
-                            du_lieu_sc,
-                            ten,
-                            gia_tri,
+                        raise LoiXuLySuCo(
+                            "Lượt này đã có sự cố "
+                            "được giải quyết."
                         )
 
-                    if "LoaiSuCo" in sc.c:
-                        du_lieu_sc["LoaiSuCo"] = (
-                            None
-                            if sc.c.LoaiSuCo.nullable
-                            else "Khac"
+                    co_bb = session.execute(
+                        text("""
+                            SELECT 1
+                            FROM "BIEN_BAN_SU_CO"
+                            WHERE "MaSuCo" = :ma_su_co
+                        """),
+                        {"ma_su_co": ma_su_co},
+                    ).first()
+
+                    if co_bb:
+                        raise LoiXuLySuCo(
+                            "Sự cố đã có biên bản, "
+                            "không ghi đè."
                         )
 
-                    self._kiem_tra_cot_bat_buoc(
-                        sc,
-                        du_lieu_sc,
-                    )
-
-                    session.execute(
-                        insert(sc).values(
-                            **du_lieu_sc
-                        )
-                    )
-
-                else:
+                    # Hoàn tất sự cố cũ chưa có biên bản.
                     session.execute(
                         text("""
                             UPDATE "SU_CO"
                             SET
                                 "NoiDung" = :noi_dung,
-                                "TrangThai" =
-                                    'DaGiaiQuyet'
-                            WHERE "MaSuCo" = :ma
+                                "TrangThai" = 'DaGiaiQuyet'
+                            WHERE "MaSuCo" = :ma_su_co
                         """),
                         {
-                            "noi_dung": (
-                                noi_dung_khach_bao
-                            ),
-                            "ma": ma_su_co,
+                            "noi_dung": noi_dung,
+                            "ma_su_co": ma_su_co,
                         },
                     )
 
-                da_co_bien_ban = session.execute(
-                    select(bb)
-                    .where(
-                        bb.c.MaSuCo
-                        == ma_su_co
-                    )
-                    .limit(1)
-                ).first()
-
-                if da_co_bien_ban:
-                    raise LoiXuLySuCo(
-                        "Sự cố đã có biên bản. "
-                        "Không tự ghi đè hồ sơ."
-                    )
-
-                ten_trach_nhiem = (
-                    "Bãi xe chịu trách nhiệm"
-                    if trach_nhiem == "BaiXe"
-                    else (
-                        "Bãi xe không "
-                        "chịu trách nhiệm"
-                    )
-                )
-
-                gia_tri_ket_luan = (
-                    f"Trách nhiệm: "
-                    f"{ten_trach_nhiem}.\n"
-                    f"Kết luận: {ket_luan}\n"
-                    f"Hướng giải quyết: "
-                    f"{huong_giai_quyet}"
-                )
-
-                du_lieu_bb = {
-                    "MaSuCo": ma_su_co,
-                    "KetQuaKiemTra": (
-                        ket_qua_kiem_tra
-                    ),
-                    "MucDoThietHai": thiet_hai,
-                    "KetLuan": (
-                        gia_tri_ket_luan
-                    ),
-                }
-
-                for ten, gia_tri in (
-                    ("MaLuot", ma_luot),
-                    ("MaNVLap", ma_nv),
-                    ("MaNVKiemTra", ma_nv),
-                    ("NgayLap", func.now()),
-                    (
-                        "HuongGiaiQuyet",
-                        huong_giai_quyet,
-                    ),
-                ):
-                    self._them_neu_co(
-                        bb,
-                        du_lieu_bb,
-                        ten,
-                        gia_tri,
-                    )
-
-                self._tao_khoa_chinh(
-                    bb,
-                    du_lieu_bb,
-                    "BBSC",
-                )
-
-                self._kiem_tra_cot_bat_buoc(
-                    bb,
-                    du_lieu_bb,
-                )
-
-                pk_bb = list(
-                    bb.primary_key.columns
-                )
-
-                them_bb = insert(bb).values(
-                    **du_lieu_bb
-                )
-
-                if len(pk_bb) == 1:
-                    ma_bb = session.execute(
-                        them_bb.returning(
-                            pk_bb[0]
-                        )
-                    ).scalar_one()
-
-                    ten_khoa_bb = (
-                        pk_bb[0].name
-                    )
-
                 else:
+                    ma_su_co = ma_moi
+
+                    # LoaiSuCo bắt buộc trong CSDL.
+                    # Không yêu cầu quản lý chọn loại.
                     session.execute(
-                        them_bb
+                        text("""
+                            INSERT INTO "SU_CO" (
+                                "MaSuCo",
+                                "MaLuot",
+                                "MaNVTiepNhan",
+                                "NgayBao",
+                                "LoaiSuCo",
+                                "NoiDung",
+                                "TrangThai",
+                                "BienSoBao"
+                            )
+                            VALUES (
+                                :ma_su_co,
+                                :ma_luot,
+                                :ma_nv,
+                                CURRENT_DATE,
+                                'Khac',
+                                :noi_dung,
+                                'DaGiaiQuyet',
+                                :bien_so
+                            )
+                        """),
+                        {
+                            "ma_su_co": ma_su_co,
+                            "ma_luot": ma_luot,
+                            "ma_nv": ma_nv,
+                            "noi_dung": noi_dung,
+                            "bien_so": luot["BienSoVao"],
+                        },
                     )
 
-                    ma_bb = None
-                    ten_khoa_bb = None
+                # Lưu bản sao vào thư mục
+                # riêng của hệ thống.
+                THU_MUC_BIEN_BAN.mkdir(
+                    parents=True,
+                    exist_ok=True,
+                )
 
+                with (
+                    tep_nguon.open("rb") as nguon,
+                    tep_da_luu.open("xb") as dich,
+                ):
+                    da_sao_chep = True
+
+                    shutil.copyfileobj(
+                        nguon,
+                        dich,
+                        length=1024 * 1024,
+                    )
+
+                # Lập biên bản liên kết đúng sự cố.
+                session.execute(
+                    text("""
+                        INSERT INTO "BIEN_BAN_SU_CO" (
+                            "MaBB",
+                            "MaSuCo",
+                            "MaNVLap",
+                            "NgayLap",
+                            "DuongDanTep"
+                        )
+                        VALUES (
+                            :ma_bb,
+                            :ma_su_co,
+                            :ma_nv,
+                            CURRENT_DATE,
+                            :tep
+                        )
+                    """),
+                    {
+                        "ma_bb": ma_bb,
+                        "ma_su_co": ma_su_co,
+                        "ma_nv": ma_nv,
+                        "tep": duong_dan_tuong_doi,
+                    },
+                )
+
+                # Chỉ lập phiếu chi khi
+                # có tiền đã bồi thường.
                 if so_tien > 0:
-                    if "SoTien" not in pc.c:
-                        raise LoiXuLySuCo(
-                            "PHIEU_CHI chưa có "
-                            "cột SoTien."
-                        )
-
-                    du_lieu_pc = {
-                        "SoTien": so_tien
-                    }
-
-                    lien_ket = False
-
-                    if "MaSuCo" in pc.c:
-                        du_lieu_pc["MaSuCo"] = (
-                            ma_su_co
-                        )
-                        lien_ket = True
-
-                    if (
-                        ten_khoa_bb
-                        and ma_bb is not None
-                        and ten_khoa_bb in pc.c
-                    ):
-                        du_lieu_pc[
-                            ten_khoa_bb
-                        ] = ma_bb
-
-                        lien_ket = True
-
-                    if not lien_ket:
-                        raise LoiXuLySuCo(
-                            "PHIEU_CHI chưa có "
-                            "khóa liên kết MaSuCo "
-                            "hoặc mã biên bản."
-                        )
-
-                    noi_dung_chi = (
-                        f"Bồi thường sự cố "
-                        f"{ma_su_co}; "
-                        f"người nhận: "
-                        f"{ten_nguoi_nhan}"
-                    )
-
-                    for ten, gia_tri in (
-                        ("MaNVLap", ma_nv),
-                        ("MaNVChi", ma_nv),
-                        ("NgayChi", func.now()),
-                        ("NgayLap", func.now()),
-                        (
-                            "TenNguoiNhan",
-                            ten_nguoi_nhan,
-                        ),
-                        (
-                            "NguoiNhan",
-                            ten_nguoi_nhan,
-                        ),
-                        (
-                            "LyDo",
-                            noi_dung_chi,
-                        ),
-                        (
-                            "NoiDung",
-                            noi_dung_chi,
-                        ),
-                    ):
-                        self._them_neu_co(
-                            pc,
-                            du_lieu_pc,
-                            ten,
-                            gia_tri,
-                        )
-
-                    self._tao_khoa_chinh(
-                        pc,
-                        du_lieu_pc,
-                        "PC",
-                    )
-
-                    self._kiem_tra_cot_bat_buoc(
-                        pc,
-                        du_lieu_pc,
-                    )
-
                     session.execute(
-                        insert(pc).values(
-                            **du_lieu_pc
-                        )
+                        text("""
+                            INSERT INTO "PHIEU_CHI" (
+                                "MaPhieuChi",
+                                "MaBB",
+                                "MaNVDuyet",
+                                "SoTien",
+                                "NgayChi",
+                                "TrangThaiDuyet",
+                                "NgayDuyet"
+                            )
+                            VALUES (
+                                :ma_pc,
+                                :ma_bb,
+                                :ma_nv,
+                                :so_tien,
+                                CURRENT_DATE,
+                                'DaDuyet',
+                                CURRENT_DATE
+                            )
+                        """),
+                        {
+                            "ma_pc": ma_phieu_chi,
+                            "ma_bb": ma_bb,
+                            "ma_nv": ma_nv,
+                            "so_tien": so_tien,
+                        },
                     )
 
-            return ma_su_co
+            return {
+                "MaSuCo": ma_su_co,
+                "MaBB": ma_bb,
+                "MaPhieuChi": ma_phieu_chi,
+                "SoTien": so_tien,
+            }
 
-        except IntegrityError as exc:
+        except Exception as exc:
+            # Nếu PostgreSQL thất bại,
+            # xóa bản sao của tệp vừa tạo.
+            if da_sao_chep:
+                tep_da_luu.unlink(
+                    missing_ok=True
+                )
+
+            if isinstance(exc, LoiXuLySuCo):
+                raise
+
+            if isinstance(exc, IntegrityError):
+                raise LoiXuLySuCo(
+                    "CSDL từ chối lưu vì trùng "
+                    "hoặc sai ràng buộc. "
+                    "Không có hồ sơ nào "
+                    "được lưu một phần."
+                ) from exc
+
+            if isinstance(exc, SQLAlchemyError):
+                raise LoiXuLySuCo(
+                    "Lỗi PostgreSQL khi lưu hồ sơ: "
+                    + str(
+                        getattr(exc, "orig", exc)
+                    )
+                ) from exc
+
             raise LoiXuLySuCo(
-                "CSDL từ chối lưu do "
-                "trùng dữ liệu hoặc "
-                "vi phạm ràng buộc. "
-                "Toàn bộ giao dịch "
-                "đã được hoàn tác. "
-                f"Chi tiết: {exc.orig}"
+                "Không thể lưu tệp biên bản: "
+                + str(exc)
             ) from exc
 
-        except SQLAlchemyError as exc:
+    @staticmethod
+    def duong_dan_bien_ban(duong_dan):
+        if not duong_dan:
             raise LoiXuLySuCo(
-                "Không ghi được hồ sơ "
-                "vào PostgreSQL. "
-                "Toàn bộ giao dịch "
-                "đã được hoàn tác. "
-                f"Chi tiết: "
-                f"{getattr(exc, 'orig', exc)}"
-            ) from exc
+                "Hồ sơ chưa có tệp biên bản."
+            )
+
+        tep = (
+            GOC_DU_AN / str(duong_dan)
+        ).resolve()
+
+        if not tep.is_relative_to(
+            THU_MUC_BIEN_BAN.resolve()
+        ):
+            raise LoiXuLySuCo(
+                "Đường dẫn biên bản không hợp lệ."
+            )
+
+        if not tep.is_file():
+            raise LoiXuLySuCo(
+                "Không tìm thấy tệp biên bản trên máy."
+            )
+
+        return tep
