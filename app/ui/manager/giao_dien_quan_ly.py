@@ -25,6 +25,7 @@ MENU_QUAN_LY = [
     ("ca_lam", "Ca làm & phân công", "CL"),
     ("cham_cong_luong", "Chấm công & tính lương", "TL"),
     ("bang_gia", "Bảng giá", "BG"),
+    ("quan_ly_the", "Quản lý thẻ RFID", "QT"),
     ("the_rfid", "Xử lý mất thẻ RFID", "RF"),
     ("su_co", "Xử lý sự cố", "SC"),
     ("bao_cao", "Báo cáo & thống kê", "BC"),
@@ -35,6 +36,7 @@ MO_TA_CHUC_NANG = {
     "ca_lam": "Thiết lập ca làm và phân công nhân viên.",
     "cham_cong_luong": "Theo dõi chấm công và tính lương nhân viên.",
     "bang_gia": "Quản lý bảng giá giữ xe theo loại xe.",
+    "quan_ly_the": "Xem danh sách, thêm, khóa, mở khóa và tra cứu lịch sử sử dụng thẻ RFID.",
     "the_rfid": "Tra cứu, lập và in biên bản mất thẻ RFID.",
     "bao_cao": "Thống kê lượt gửi xe và doanh thu.",
 }
@@ -371,8 +373,27 @@ class GiaoDienQuanLy(QWidget):
                 nguoi_dung=self.nguoi_dung
             )
 
+        if ma_muc == "luot_gui":
+            from app.ui.manager.luot_gui_thanh_toan import (
+                GiaoDienLuotGuiThanhToan,
+            )
+
+            return GiaoDienLuotGuiThanhToan(
+                nguoi_dung=self.nguoi_dung
+            )
+
         if ma_muc == "nhan_vien":
             return GiaoDienQuanLyNhanVien(
+                nguoi_dung=self.nguoi_dung
+            )
+
+        # ===== QUẢN LÝ THẺ RFID =====
+        if ma_muc == "quan_ly_the":
+            from app.ui.manager.quan_ly_the_rfid import (
+                GiaoDienQuanLyTheRFID,
+            )
+
+            return GiaoDienQuanLyTheRFID(
                 nguoi_dung=self.nguoi_dung
             )
 
@@ -413,6 +434,27 @@ class GiaoDienQuanLy(QWidget):
             khu_cuon.setWidget(trang)
 
             return khu_cuon
+
+        if ma_muc == "bang_gia":
+            from app.ui.manager.quan_ly_bang_gia import (
+                GiaoDienQuanLyBangGia,
+            )
+
+            return GiaoDienQuanLyBangGia(
+                nguoi_dung=self.nguoi_dung
+            )
+            
+        
+        # ===== CA LÀM & PHÂN CÔNG =====
+        if ma_muc == "ca_lam":
+            from app.ui.manager.ca_lam_phan_cong import (
+                GiaoDienCaLamPhanCong,
+            )
+
+            return GiaoDienCaLamPhanCong(
+                nguoi_dung=self.nguoi_dung
+            )
+
 
         return self.tao_trang_chua_co(ma_muc)
 

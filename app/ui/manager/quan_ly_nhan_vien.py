@@ -507,6 +507,34 @@ class GiaoDienQuanLyNhanVien(QWidget):
         hang_tim.addWidget(
             self.o_tim_kiem, 1
         )
+        
+        
+        self.loc_trang_thai = QComboBox()
+
+        self.loc_trang_thai.addItem(
+            "Tất cả trạng thái", ""
+        )
+        self.loc_trang_thai.addItem(
+            "Đang làm", "DangLam"
+        )
+        self.loc_trang_thai.addItem(
+            "Tạm nghỉ", "TamNghi"
+        )
+        self.loc_trang_thai.addItem(
+            "Nghỉ việc", "NghiViec"
+        )
+
+        # Mặc định chỉ xem người đang làm.
+        self.loc_trang_thai.setCurrentIndex(1)
+        self.loc_trang_thai.setMinimumWidth(155)
+        self.loc_trang_thai.setMinimumHeight(32)
+
+        self.loc_trang_thai.currentIndexChanged.connect(
+            self.tai_du_lieu
+        )
+
+        hang_tim.addWidget(self.loc_trang_thai)
+
 
         nut_tim = QPushButton("Tìm")
         nut_tim.clicked.connect(
@@ -624,11 +652,26 @@ class GiaoDienQuanLyNhanVien(QWidget):
 
     def tai_du_lieu(self):
         try:
-            self.danh_sach = (
+            
+            danh_sach_goc = (
                 self.service.lay_danh_sach_nhan_vien(
                     self.o_tim_kiem.text()
                 )
             )
+
+            trang_thai = (
+                self.loc_trang_thai.currentData()
+            )
+
+            self.danh_sach = [
+                nv for nv in danh_sach_goc
+                if (
+                    not trang_thai
+                    or nv.get("TrangThaiLamViec")
+                       == trang_thai
+                )
+            ]
+
 
             tong = self.service.dem_nhan_vien()
             self.bang.setRowCount(
@@ -723,8 +766,14 @@ class GiaoDienQuanLyNhanVien(QWidget):
                 str(exc),
             )
 
+    
     def lam_moi(self):
         self.o_tim_kiem.clear()
+
+        self.loc_trang_thai.blockSignals(True)
+        self.loc_trang_thai.setCurrentIndex(1)
+        self.loc_trang_thai.blockSignals(False)
+
         self.tai_du_lieu()
 
     def nhan_vien_chon(self):
