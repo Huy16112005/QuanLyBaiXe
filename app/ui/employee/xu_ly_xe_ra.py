@@ -1138,7 +1138,7 @@ class GiaoDienXuLyXeRa(QWidget):
                 f"Biển số: {ket_qua['BienSoRa']}\n"
                 f"Số tiền: "
                 f"{dinh_dang_tien(ket_qua['SoTien'])}\n"
-                f"Phiếu: {ket_qua['MaPhieu']}",
+                f"Mã lượt gửi: {ket_qua['MaLuot']}",
                 thanh_cong=True,
             )
 
