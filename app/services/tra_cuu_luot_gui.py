@@ -1,4 +1,4 @@
-"""Tra cứu lịch sử lượt gửi và phiếu thanh toán (chỉ đọc)."""
+"""Tra cứu lịch sử lượt gửi và thanh toán (chỉ đọc)."""
 
 from datetime import datetime, time, timedelta
 from sqlalchemy import text
@@ -64,7 +64,7 @@ class TraCuuLuotGuiService:
             dieu_kien.append('''(
                 lg."BienSoVao" ILIKE :tim ESCAPE '\\'
                 OR lg."MaLuot" ILIKE :tim ESCAPE '\\'
-                OR pt."MaPhieu" ILIKE :tim ESCAPE '\\'
+                
                 OR UPPER(regexp_replace(COALESCE(lg."BienSoVao", ''),
                     '[^A-Za-z0-9]', '', 'g')) LIKE :tim_bien_so ESCAPE '\\'
             )''')
@@ -73,9 +73,9 @@ class TraCuuLuotGuiService:
             dieu_kien.append('lg."TrangThai" = :trang_thai')
             tham_so["trang_thai"] = trang_thai
         if thanh_toan == "da_thu":
-            dieu_kien.append('pt."MaPhieu" IS NOT NULL')
+            dieu_kien.append('lg."TrangThai" = 'DaRa' AND lg."SoTien" IS NOT NULL')
         elif thanh_toan == "chua_co_phieu":
-            dieu_kien.append('pt."MaPhieu" IS NULL')
+            dieu_kien.append('lg."TrangThai" = 'DangGui'')
         if ma_loai:
             dieu_kien.append('lg."MaLoai" = :ma_loai')
             tham_so["ma_loai"] = ma_loai
@@ -93,10 +93,10 @@ class TraCuuLuotGuiService:
                 lg."GioVao", lg."GioRa", lg."TrangThai",
                 lg."MaThe", th."MaRFID",
                 nv_vao."HoTen" AS "NhanVienVao",
-                pt."MaPhieu", pt."GioRa" AS "GioThanhToan",
-                pt."MaNVThu", nv_thu."HoTen" AS "NhanVienThu",
-                pt."BienSoRa", pt."KetQuaDoiChieu",
-                pt."PhiMatThe", pt."SoTien",
+                lg."GioRa" AS "GioThanhToan",
+                lg."MaNVThu", nv_thu."HoTen" AS "NhanVienThu",
+                lg."BienSoRa", lg."KetQuaDoiChieu",
+                COALESCE(bb."PhiMatThe", 0) AS "PhiMatThe", lg."SoTien",
                 bb."MaBBMT"
             FROM "LUOT_GUI" lg
             LEFT JOIN "LOAI_XE" lx ON lx."MaLoai" = lg."MaLoai"
@@ -104,16 +104,7 @@ class TraCuuLuotGuiService:
             LEFT JOIN "KHU_VUC" kv ON kv."MaKhu" = cd."MaKhu"
             LEFT JOIN "THE_RFID" th ON th."MaThe" = lg."MaThe"
             LEFT JOIN "NHAN_VIEN" nv_vao ON nv_vao."MaNV" = lg."MaNV"
-            LEFT JOIN LATERAL (
-                SELECT p."MaPhieu", p."MaNVThu", p."GioRa",
-                       p."BienSoRa", p."KetQuaDoiChieu",
-                       p."PhiMatThe", p."SoTien"
-                FROM "PHIEU_THANH_TOAN" p
-                WHERE p."MaLuot" = lg."MaLuot"
-                ORDER BY p."GioRa" DESC NULLS LAST, p."MaPhieu" DESC
-                LIMIT 1
-            ) pt ON TRUE
-            LEFT JOIN "NHAN_VIEN" nv_thu ON nv_thu."MaNV" = pt."MaNVThu"
+            LEFT JOIN "NHAN_VIEN" nv_thu ON nv_thu."MaNV" = lg."MaNVThu"
             LEFT JOIN "BIEN_BAN_MAT_THE" bb ON bb."MaLuot" = lg."MaLuot"
             {where_sql}
             ORDER BY lg."GioVao" DESC, lg."MaLuot" DESC
