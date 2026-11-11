@@ -73,9 +73,9 @@ class TraCuuLuotGuiService:
             dieu_kien.append('lg."TrangThai" = :trang_thai')
             tham_so["trang_thai"] = trang_thai
         if thanh_toan == "da_thu":
-            dieu_kien.append('lg."TrangThai" = 'DaRa' AND lg."SoTien" IS NOT NULL')
+            dieu_kien.append("""lg."TrangThai" = 'DaRa' AND lg."SoTien" IS NOT NULL""")
         elif thanh_toan == "chua_co_phieu":
-            dieu_kien.append('lg."TrangThai" = 'DangGui'')
+            dieu_kien.append("""lg."TrangThai" = 'DangGui'""")
         if ma_loai:
             dieu_kien.append('lg."MaLoai" = :ma_loai')
             tham_so["ma_loai"] = ma_loai
