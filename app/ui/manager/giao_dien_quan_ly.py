@@ -1,7 +1,7 @@
 
 """Cửa sổ quản lý: thanh điều hướng và các trang nghiệp vụ."""
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -491,5 +491,5 @@ class GiaoDienQuanLy(QWidget):
             nut.setChecked(ma == ma_muc)
 
     def dang_xuat(self):
-        self.xu_ly_dang_xuat()
         self.close()
+        QTimer.singleShot(0, self.xu_ly_dang_xuat)
