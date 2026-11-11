@@ -274,8 +274,10 @@ class GiaoDienNhanVien(QWidget):
                 "Luồng đồng bộ bãi xe chưa dừng. Vui lòng thử lại.",
             )
             return
+        # Show login first: otherwise QApplication may exit when
+        # the last visible application window is closed.
+        self.xu_ly_dang_xuat()
         self.close()
-        QTimer.singleShot(0, self.xu_ly_dang_xuat)
 
     def _dung_dong_bo(self):
         if hasattr(self, "hen_gio_suc_chua"):
