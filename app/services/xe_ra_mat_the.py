@@ -238,8 +238,6 @@ class XeRaMatTheService:
             "Số tiền đã thu",
         )
 
-        ma_phieu = "PT" + uuid4().hex[:18].upper()
-
         # Mọi thay đổi được thực hiện trong một giao dịch.
         with SessionLocal.begin() as session:
             tai_khoan = self._kiem_tra_tram_va_tai_khoan(
