@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
+from PyQt6.QtCore import QThread
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
 from app.ui.auth.dang_nhap import CuaSoDangNhap
@@ -40,6 +41,21 @@ class UngDung:
             self.mo_man_hinh_chinh
         )
 
+    @staticmethod
+    def _dung_luong_cua_so(cua_so):
+        """Khong huy QWidget khi con QThread dang chay trong cay con."""
+        if cua_so is None:
+            return True
+
+        for luong in cua_so.findChildren(QThread):
+            if not luong.isRunning():
+                continue
+            luong.requestInterruption()
+            luong.quit()
+            if not luong.wait(12000):
+                return False
+        return True
+
     def mo_man_hinh_chinh(self, nguoi_dung):
         vai_tro = nguoi_dung.get("VaiTro")
 
@@ -72,6 +88,17 @@ class UngDung:
                 "Không thể mở giao diện",
                 str(exc),
             )
+            return
+
+        # Qt se huy cua so cu khi tham chieu Python cuoi bi thay.
+        # Bao dam khong con QThread chay truoc khi thay the no.
+        if not self._dung_luong_cua_so(self.cua_so_chinh):
+            QMessageBox.warning(
+                self.cua_so_dang_nhap,
+                "Chưa thể chuyển tài khoản",
+                "Luồng của phiên trước chưa dừng. Vui lòng thử lại.",
+            )
+            cua_so.close()
             return
 
         self.cua_so_chinh = cua_so
