@@ -288,6 +288,18 @@ class GiaoDienNhanVien(QWidget):
             luong.requestInterruption()
             if not luong.wait(10000):
                 return False
+
+        # Trang cong vao co QThread AI rieng; dong cua so cha khong
+        # tu dong goi closeEvent cua tat ca trang con.
+        giao_dien_vao = getattr(self, "giao_dien_vao", None)
+        if giao_dien_vao is not None:
+            giao_dien_vao.dong_camera()
+            luong_ai = getattr(giao_dien_vao, "luong_ai", None)
+            if luong_ai is not None and luong_ai.isRunning():
+                luong_ai.requestInterruption()
+                luong_ai.quit()
+                if not luong_ai.wait(12000):
+                    return False
         return True
 
     def cap_nhat_suc_chua_tu_dong(self):
