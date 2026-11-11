@@ -289,20 +289,6 @@ class XeRaMatTheService:
                     "Dừng cho xe ra và chuyển phòng quản lý."
                 )
 
-            da_thanh_toan = session.execute(
-                text("""
-                    SELECT 1
-                    FROM "PHIEU_THANH_TOAN"
-                    WHERE "MaLuot" = :ma_luot
-                """),
-                {"ma_luot": ma_luot},
-            ).first()
-
-            if da_thanh_toan:
-                raise LoiXuLyXeRa(
-                    "Lượt gửi này đã có phiếu thanh toán."
-                )
-
             gio_ra = session.execute(
                 text("SELECT LOCALTIMESTAMP")
             ).scalar_one()
@@ -338,12 +324,17 @@ class XeRaMatTheService:
                     "Vui lòng tra cứu lại trước khi thu."
                 )
 
-            # 1. Kết thúc lượt gửi.
+            # 1. Kết thúc lượt gửi và ghi nhận thanh toán.
             cap_nhat = session.execute(
                 text("""
                     UPDATE "LUOT_GUI"
-                    SET
-                        "GioRa" = :gio_ra,
+                    SET "GioRa" = :gio_ra,
+                        "BienSoNhanDienRa" = NULL,
+                        "BienSoRa" = :bien_so_ra,
+                        "AnhRa" = NULL,
+                        "KetQuaDoiChieu" = 'TrungKhop',
+                        "SoTien" = :tong_tien,
+                        "MaNVThu" = :ma_nv,
                         "TrangThai" = 'DaRa'
                     WHERE "MaLuot" = :ma_luot
                       AND "TrangThai" = 'DangGui'
@@ -351,53 +342,15 @@ class XeRaMatTheService:
                 """),
                 {
                     "gio_ra": gio_ra,
+                    "bien_so_ra": bien_so_ra.strip().upper(),
+                    "tong_tien": tong_tien,
+                    "ma_nv": tai_khoan["MaNV"],
                     "ma_luot": ma_luot,
                 },
             )
 
             if cap_nhat.rowcount != 1:
-                raise LoiXuLyXeRa(
-                    "Không thể hoàn tất lượt gửi."
-                )
-
-            # 2. Lập phiếu thanh toán.
-            session.execute(
-                text("""
-                    INSERT INTO "PHIEU_THANH_TOAN" (
-                        "MaPhieu",
-                        "MaLuot",
-                        "MaNVThu",
-                        "GioRa",
-                        "BienSoNhanDienRa",
-                        "BienSoRa",
-                        "AnhRa",
-                        "KetQuaDoiChieu",
-                        "PhiMatThe",
-                        "SoTien"
-                    )
-                    VALUES (
-                        :ma_phieu,
-                        :ma_luot,
-                        :ma_nv,
-                        :gio_ra,
-                        NULL,
-                        :bien_so_ra,
-                        NULL,
-                        'TrungKhop',
-                        :phi_mat_the,
-                        :tong_tien
-                    )
-                """),
-                {
-                    "ma_phieu": ma_phieu,
-                    "ma_luot": ma_luot,
-                    "ma_nv": tai_khoan["MaNV"],
-                    "gio_ra": gio_ra,
-                    "bien_so_ra": bien_so_ra.strip().upper(),
-                    "phi_mat_the": phi_mat_the,
-                    "tong_tien": tong_tien,
-                },
-            )
+                raise LoiXuLyXeRa("Không thể hoàn tất lượt gửi.")
 
             # 3. Giải phóng chỗ đỗ.
             cap_nhat_cho = session.execute(
@@ -421,7 +374,6 @@ class XeRaMatTheService:
             # Thẻ đã mất phải giữ trạng thái 'Mat'.
 
         return {
-            "MaPhieu": ma_phieu,
             "MaLuot": ma_luot,
             "MaBBMT": ma_bien_ban,
             "BienSoRa": bien_so_ra.strip().upper(),
