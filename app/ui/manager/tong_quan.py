@@ -1028,18 +1028,21 @@ class GiaoDienTongQuan(QWidget):
             self.luong_dong_bo.start()
 
     def dung_dong_bo(self):
-        if self.luong_dong_bo.isRunning():
-            self.luong_dong_bo.requestInterruption()
-            self.luong_dong_bo.wait(6000)
-
-    def hideEvent(self, event):
+        """Dung luong nen va tra ve True chi khi da dung han."""
         self.hen_gio.stop()
         self.hen_tai_du_lieu.stop()
+        if self.luong_dong_bo.isRunning():
+            self.luong_dong_bo.requestInterruption()
+            return self.luong_dong_bo.wait(10000)
+        return True
+
+    def hideEvent(self, event):
+        # QWidget bi an khi cua so quan ly dong.
         self.dung_dong_bo()
         super().hideEvent(event)
 
     def closeEvent(self, event):
-        self.hen_gio.stop()
-        self.hen_tai_du_lieu.stop()
-        self.dung_dong_bo()
+        if not self.dung_dong_bo():
+            event.ignore()
+            return
         super().closeEvent(event)
