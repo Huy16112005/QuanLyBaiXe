@@ -4,6 +4,7 @@ Khong thay doi du lieu. Chi tinh ca du dieu kien khi DuCa = TRUE
 va co ca gio dang nhap, dang xuat hop le.
 """
 from calendar import monthrange
+from uuid import uuid4
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import text
@@ -70,7 +71,10 @@ class DichVuTinhLuong:
                 raise ValueError("Khong tim thay phan cong can xac nhan.")
         return True
 
-    def thong_ke_thang(self, nam: int, thang: int):
+    def thong_ke_thang(self, nam: int, thang: int, session=None):
+        if session is None:
+            with SessionLocal() as phien:
+                return self.thong_ke_thang(nam, thang, session=phien)
         self._kiem_tra_quyen()
         nam, thang = int(nam), int(thang)
         if not (1900 <= nam <= 2200 and 1 <= thang <= 12):
@@ -105,11 +109,10 @@ class DichVuTinhLuong:
             ORDER BY pc."Ngay" DESC, nv."HoTen", pc."MaCa"
         """)
 
-        with SessionLocal() as session:
-            dong = [dict(d) for d in session.execute(cau_lenh, {
-                "tu_ngay": tu_ngay,
-                "den_ngay": den_ngay,
-            }).mappings()]
+        dong = [dict(d) for d in session.execute(cau_lenh, {
+            "tu_ngay": tu_ngay,
+            "den_ngay": den_ngay,
+        }).mappings()]
 
         theo_nhan_vien = {}
         for d in dong:
@@ -149,4 +152,111 @@ class DichVuTinhLuong:
             "nhan_vien": sorted(
                 theo_nhan_vien.values(), key=lambda d: d["HoTen"]
             ),
+        }
+
+    def lay_bang_luong_da_luu(self, nam: int, thang: int):
+        """Lay ban luong da luu; chi doc, khong tinh lai."""
+        self._kiem_tra_quyen()
+        nam, thang = int(nam), int(thang)
+        if not (1900 <= nam <= 2200 and 1 <= thang <= 12):
+            raise ValueError("Thang, nam khong hop le.")
+        ma_thang = f"{nam:04d}-{thang:02d}"
+        with SessionLocal() as session:
+            return [dict(d) for d in session.execute(text("""
+                SELECT bl."MaBL", bl."MaNV", nv."HoTen",
+                       bl."Thang", bl."SoCaNgay", bl."SoCaDem",
+                       bl."TongLuong"
+                FROM public."BANG_LUONG" bl
+                JOIN public."NHAN_VIEN" nv
+                  ON nv."MaNV" = bl."MaNV"
+                WHERE bl."Thang" = :thang
+                ORDER BY nv."HoTen", bl."MaNV"
+            """), {"thang": ma_thang}).mappings()]
+
+    def luu_bang_luong_thang(self, nam: int, thang: int):
+        """Luu/cap nhat bang luong TAM TINH cho thang.
+
+        Chi ghi tren quan_ly_bai_xe_test; khong xoa bang luong cu.
+        1 nhan vien / thang -> 1 MaBL, cap nhat lai giu nguyen MaBL.
+        """
+        self._kiem_tra_quyen()
+        nam, thang = int(nam), int(thang)
+        if not (1900 <= nam <= 2200 and 1 <= thang <= 12):
+            raise ValueError("Thang, nam khong hop le.")
+        ma_thang = f"{nam:04d}-{thang:02d}"
+
+        with SessionLocal.begin() as session:
+            ten_db = session.execute(
+                text("SELECT current_database()")
+            ).scalar_one()
+            if ten_db != "quan_ly_bai_xe_test":
+                raise PermissionError(
+                    "Chi duoc luu bang luong tren quan_ly_bai_xe_test."
+                )
+
+            # Kiem tra quyen quan ly dua tren CSDL.
+            tai_khoan = session.execute(text("""
+                SELECT 1 FROM public."TAI_KHOAN" tk
+                JOIN public."NHAN_VIEN" nv
+                  ON nv."MaNV" = tk."MaNV"
+                WHERE tk."MaTK" = :ma_tk AND tk."MaNV" = :ma_nv
+                  AND tk."VaiTro" = 'QuanLy'
+                  AND tk."TrangThai" = 'HoatDong'
+                  AND nv."TrangThaiLamViec" = 'DangLam'
+            """), {
+                "ma_tk": self.nguoi_dung.get("MaTK"),
+                "ma_nv": self.nguoi_dung.get("MaNV"),
+            }).first()
+            if not tai_khoan:
+                raise PermissionError("Phien quan ly khong hop le.")
+
+            # Ngan 2 lan luu bang luong cung thang chay dong thoi.
+            session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtext(:khoa))"),
+                {"khoa": "BANG_LUONG:" + ma_thang},
+            )
+            du_lieu = self.thong_ke_thang(nam, thang, session=session)
+            da_luu = {
+                d["MaNV"] for d in session.execute(text("""
+                    SELECT "MaNV" FROM public."BANG_LUONG"
+                    WHERE "Thang" = :thang
+                """), {"thang": ma_thang}).mappings()
+            }
+
+            so_them, so_cap_nhat = 0, 0
+            for nv in du_lieu["nhan_vien"]:
+                ma_nv = nv["MaNV"]
+                so_ca = nv["SoCaNgay"] + nv["SoCaDem"]
+
+                # Khong tao ban ghi 0 dong cho nhan vien chua duyet ca.
+                # Neu truoc do da luu, van cap nhat ve 0 khi bo duyet.
+                if so_ca == 0 and ma_nv not in da_luu:
+                    continue
+
+                session.execute(text("""
+                    INSERT INTO public."BANG_LUONG"
+                        ("MaBL", "MaNV", "Thang",
+                         "SoCaNgay", "SoCaDem", "TongLuong")
+                    VALUES (:ma_bl, :ma_nv, :thang,
+                            :ca_ngay, :ca_dem, :tong)
+                    ON CONFLICT ("MaNV", "Thang") DO UPDATE SET
+                        "SoCaNgay" = EXCLUDED."SoCaNgay",
+                        "SoCaDem" = EXCLUDED."SoCaDem",
+                        "TongLuong" = EXCLUDED."TongLuong"
+                """), {
+                    "ma_bl": "BL" + uuid4().hex[:18].upper(),
+                    "ma_nv": ma_nv,
+                    "thang": ma_thang,
+                    "ca_ngay": nv["SoCaNgay"],
+                    "ca_dem": nv["SoCaDem"],
+                    "tong": nv["TongLuongDuKien"],
+                })
+                if ma_nv in da_luu:
+                    so_cap_nhat += 1
+                else:
+                    so_them += 1
+
+        return {
+            "thang": ma_thang, "so_them": so_them,
+            "so_cap_nhat": so_cap_nhat,
         }
