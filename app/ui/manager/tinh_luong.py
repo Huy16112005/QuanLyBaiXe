@@ -32,14 +32,6 @@ class GiaoDienTinhLuong(QWidget):
         tieu_de.setStyleSheet("font-size: 22px; font-weight: 700; color: #20354D")
         cot.addWidget(tieu_de)
 
-        mo_ta = QLabel(
-            "Thống kê từ PHAN_CONG và DON_GIA_CA. "
-            "Chỉ những ca đánh dấu đủ ca, có giờ đăng nhập/đăng xuất hợp lệ "
-            "mới được tính vào lương dự kiến. Có thể lưu/cập nhật bảng lương tạm tính."
-        )
-        mo_ta.setWordWrap(True)
-        cot.addWidget(mo_ta)
-
         hang = QHBoxLayout()
         hang.addWidget(QLabel("Tháng"))
         self.thang = QSpinBox()
@@ -57,15 +49,9 @@ class GiaoDienTinhLuong(QWidget):
         hang.addStretch()
         cot.addLayout(hang)
 
-        hang_hanh_dong = QHBoxLayout()
-        self.nut_duyet = QPushButton("Xem / xác nhận công đã chọn")
-        self.nut_duyet.clicked.connect(self.mo_xac_nhan)
-        hang_hanh_dong.addWidget(self.nut_duyet)
-
         self.nut_luu = QPushButton("Lưu / cập nhật bảng lương tạm tính")
         self.nut_luu.clicked.connect(self.mo_luu_bang_luong)
-        hang_hanh_dong.addWidget(self.nut_luu)
-        cot.addLayout(hang_hanh_dong)
+        cot.addWidget(self.nut_luu)
 
         self.tong_quan = QLabel("")
         self.tong_quan.setWordWrap(True)
@@ -83,6 +69,12 @@ class GiaoDienTinhLuong(QWidget):
             "Ngày", "Nhân viên", "Ca", "Vị trí", "Giờ đăng nhập",
             "Giờ đăng xuất", "Đủ ca", "Đơn giá", "Tiền tính",
         ])
+        self.bang_cham_cong.setToolTip(
+            "Nhấp đúp vào một dòng để xem và xác nhận công."
+        )
+        self.bang_cham_cong.cellDoubleClicked.connect(
+            lambda hang, _cot: self.mo_xac_nhan(hang)
+        )
         for bang in (self.bang_luong, self.bang_cham_cong):
             bang.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
             bang.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -138,8 +130,9 @@ class GiaoDienTinhLuong(QWidget):
             f"Cập nhật: {ket_qua['so_cap_nhat']} nhân viên.",
         )
 
-    def mo_xac_nhan(self):
-        hang = self.bang_cham_cong.currentRow()
+    def mo_xac_nhan(self, hang=None):
+        if hang is None:
+            hang = self.bang_cham_cong.currentRow()
         if hang < 0 or hang >= len(self.du_lieu_cham_cong):
             QMessageBox.information(
                 self, "Chưa chọn ca", "Chọn một dòng trong tab Chi tiết phân công."
