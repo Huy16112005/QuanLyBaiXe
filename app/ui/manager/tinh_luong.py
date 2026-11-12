@@ -1,4 +1,4 @@
-"""Man hinh theo doi cham cong va tong luong du kien (chi doc)."""
+"""Man hinh duyet cong, xem va luu bang luong thang tam tinh."""
 from datetime import date, datetime, timedelta
 from PyQt6.QtCore import QDateTime
 
@@ -35,7 +35,7 @@ class GiaoDienTinhLuong(QWidget):
         mo_ta = QLabel(
             "Thống kê từ PHAN_CONG và DON_GIA_CA. "
             "Chỉ những ca đánh dấu đủ ca, có giờ đăng nhập/đăng xuất hợp lệ "
-            "mới được tính vào lương dự kiến. Chưa ghi vào BANG_LUONG."
+            "mới được tính vào lương dự kiến. Có thể lưu/cập nhật bảng lương tạm tính."
         )
         mo_ta.setWordWrap(True)
         cot.addWidget(mo_ta)
@@ -57,9 +57,15 @@ class GiaoDienTinhLuong(QWidget):
         hang.addStretch()
         cot.addLayout(hang)
 
+        hang_hanh_dong = QHBoxLayout()
         self.nut_duyet = QPushButton("Xem / xác nhận công đã chọn")
         self.nut_duyet.clicked.connect(self.mo_xac_nhan)
-        cot.addWidget(self.nut_duyet)
+        hang_hanh_dong.addWidget(self.nut_duyet)
+
+        self.nut_luu = QPushButton("Lưu / cập nhật bảng lương tạm tính")
+        self.nut_luu.clicked.connect(self.mo_luu_bang_luong)
+        hang_hanh_dong.addWidget(self.nut_luu)
+        cot.addLayout(hang_hanh_dong)
 
         self.tong_quan = QLabel("")
         self.tong_quan.setWordWrap(True)
@@ -86,8 +92,51 @@ class GiaoDienTinhLuong(QWidget):
             bang.horizontalHeader().setStretchLastSection(True)
         self.tabs.addTab(self.bang_luong, "Tổng hợp theo nhân viên")
         self.tabs.addTab(self.bang_cham_cong, "Chi tiết phân công")
+
+        self.bang_da_luu = QTableWidget(0, 6)
+        self.bang_da_luu.setHorizontalHeaderLabels([
+            "Mã bảng lương", "Mã NV", "Họ tên",
+            "Tháng", "Số ca ngày/đêm", "Tổng lương",
+        ])
+        self.bang_da_luu.setEditTriggers(
+            QAbstractItemView.EditTrigger.NoEditTriggers
+        )
+        self.bang_da_luu.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.ResizeToContents
+        )
+        self.bang_da_luu.horizontalHeader().setStretchLastSection(True)
+        self.tabs.addTab(self.bang_da_luu, "Bảng lương đã lưu")
         self.du_lieu_cham_cong = []
         self.tai_du_lieu()
+
+    def mo_luu_bang_luong(self):
+        thang, nam = self.thang.value(), self.nam.value()
+        tra_loi = QMessageBox.question(
+            self, "Lưu bảng lương tạm tính",
+            f"Lưu/cập nhật bảng lương tháng {thang:02d}/{nam} "
+            "từ các ca đã được xác nhận đủ?\n\n"
+            "Nếu đã lưu trước đó, số ca và số tiền của tháng này "
+            "sẽ được tính lại; mã bảng lương được giữ nguyên.\n"
+            "Đây chưa phải chốt lương cuối tháng.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if tra_loi != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            ket_qua = self.dich_vu.luu_bang_luong_thang(nam, thang)
+        except Exception as exc:
+            QMessageBox.warning(self, "Không lưu được bảng lương", str(exc))
+            return
+
+        self.tai_du_lieu()
+        self.tabs.setCurrentWidget(self.bang_da_luu)
+        QMessageBox.information(
+            self, "Đã lưu bảng lương tạm tính",
+            f"Tháng {ket_qua['thang']}\n"
+            f"Thêm mới: {ket_qua['so_them']} nhân viên\n"
+            f"Cập nhật: {ket_qua['so_cap_nhat']} nhân viên.",
+        )
 
     def mo_xac_nhan(self):
         hang = self.bang_cham_cong.currentRow()
@@ -169,6 +218,9 @@ class GiaoDienTinhLuong(QWidget):
             du_lieu = self.dich_vu.thong_ke_thang(
                 self.nam.value(), self.thang.value()
             )
+            da_luu = self.dich_vu.lay_bang_luong_da_luu(
+                self.nam.value(), self.thang.value()
+            )
         except Exception as exc:
             QMessageBox.warning(self, "Không thể tải chấm công", str(exc))
             return
@@ -176,6 +228,7 @@ class GiaoDienTinhLuong(QWidget):
         self.du_lieu_cham_cong = du_lieu["phan_cong"]
         self.bang_luong.setRowCount(0)
         self.bang_cham_cong.setRowCount(0)
+        self.bang_da_luu.setRowCount(0)
         for nv in du_lieu["nhan_vien"]:
             self._them_dong(self.bang_luong, [
                 nv["MaNV"], nv["HoTen"], nv["SoCaNgay"],
@@ -194,9 +247,17 @@ class GiaoDienTinhLuong(QWidget):
                 _tien(pc["DonGiaCa"]) if pc["DonGiaCa"] is not None else "Chưa có giá",
                 _tien(pc["TienCa"]),
             ])
+        for bl in da_luu:
+            self._them_dong(self.bang_da_luu, [
+                bl["MaBL"], bl["MaNV"], bl["HoTen"], bl["Thang"],
+                f"{bl['SoCaNgay']} / {bl['SoCaDem']}",
+                _tien(bl["TongLuong"]),
+            ])
+
         self.tong_quan.setText(
             f"{len(du_lieu['phan_cong'])} phân công | "
             f"{len(du_lieu['nhan_vien'])} nhân viên | "
             f"Lương dự kiến: "
             f"{_tien(sum(nv['TongLuongDuKien'] for nv in du_lieu['nhan_vien']))}"
+            f" | Đã lưu: {len(da_luu)} bảng lương"
         )
