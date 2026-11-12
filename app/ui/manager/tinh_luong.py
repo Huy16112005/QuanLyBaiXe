@@ -61,8 +61,8 @@ class GiaoDienTinhLuong(QWidget):
         cot.addWidget(self.tabs, 1)
         self.bang_luong = QTableWidget(0, 6)
         self.bang_luong.setHorizontalHeaderLabels([
-            "Mã NV", "Họ tên", "Ca ngày", "Ca đêm",
-            "Ca chưa đủ", "Lương dự kiến",
+            "Mã NV", "Họ tên", "Ca ngày (đủ/tổng)",
+            "Ca đêm (đủ/tổng)", "Ca chưa tính", "Lương dự kiến",
         ])
         self.bang_cham_cong = QTableWidget(0, 9)
         self.bang_cham_cong.setHorizontalHeaderLabels([
@@ -218,9 +218,10 @@ class GiaoDienTinhLuong(QWidget):
         self.bang_da_luu.setRowCount(0)
         for nv in du_lieu["nhan_vien"]:
             self._them_dong(self.bang_luong, [
-                nv["MaNV"], nv["HoTen"], nv["SoCaNgay"],
-                nv["SoCaDem"], nv["SoCaChuaDu"],
-                _tien(nv["TongLuongDuKien"]),
+                nv["MaNV"], nv["HoTen"],
+                f"{nv['SoCaNgay']}/{nv['TongCaNgay']}",
+                f"{nv['SoCaDem']}/{nv['TongCaDem']}",
+                nv["SoCaChuaDu"], _tien(nv["TongLuongDuKien"]),
             ])
         for pc in du_lieu["phan_cong"]:
             self._them_dong(self.bang_cham_cong, [
