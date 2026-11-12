@@ -135,10 +135,13 @@ class DichVuTinhLuong:
                     "HoTen": d["HoTen"],
                     "SoCaNgay": 0,
                     "SoCaDem": 0,
+                    "TongCaNgay": 0,
+                    "TongCaDem": 0,
                     "SoCaChuaDu": 0,
                     "TongLuongDuKien": 0,
                 }
             tong = theo_nhan_vien[ma]
+            tong["TongCaDem" if la_ca_dem else "TongCaNgay"] += 1
             if hop_le:
                 tong["SoCaDem" if la_ca_dem else "SoCaNgay"] += 1
                 tong["TongLuongDuKien"] += d["DonGiaCa"]
