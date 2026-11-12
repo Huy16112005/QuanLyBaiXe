@@ -4,7 +4,7 @@ Khong thay doi du lieu. Chi tinh ca du dieu kien khi DuCa = TRUE
 va co ca gio dang nhap, dang xuat hop le.
 """
 from calendar import monthrange
-from datetime import date
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import text
 
@@ -18,6 +18,57 @@ class DichVuTinhLuong:
     def _kiem_tra_quyen(self):
         if not self.nguoi_dung or self.nguoi_dung.get("VaiTro") != "QuanLy":
             raise PermissionError("Chi quan ly duoc xem cham cong va luong.")
+
+    def xac_nhan_cong(
+        self, ma_nv, ma_ca, ngay, gio_dang_nhap, gio_dang_xuat, du_ca
+    ):
+        """Quan ly duyet hoac bo duyet ca va dieu chinh moc thuc te."""
+        self._kiem_tra_quyen()
+        if not isinstance(ngay, date) or not all(
+            isinstance(g, datetime) for g in (gio_dang_nhap, gio_dang_xuat)
+        ):
+            raise ValueError("Thoi gian cham cong khong hop le.")
+        if gio_dang_nhap > gio_dang_xuat:
+            raise ValueError("Gio ket thuc khong duoc truoc gio bat dau.")
+        if gio_dang_xuat - gio_dang_nhap > timedelta(hours=24):
+            raise ValueError("Khoang thoi gian vuot 24 gio, can kiem tra lai.")
+
+        with SessionLocal.begin() as session:
+            # Kiem tra quyen tu CSDL, khong chi tin du lieu giao dien.
+            hop_le = session.execute(text("""
+                SELECT 1 FROM "TAI_KHOAN" tk
+                JOIN "NHAN_VIEN" nv ON nv."MaNV" = tk."MaNV"
+                WHERE tk."MaTK" = :ma_tk
+                  AND tk."MaNV" = :ma_nv
+                  AND tk."VaiTro" = 'QuanLy'
+                  AND tk."TrangThai" = 'HoatDong'
+                  AND nv."TrangThaiLamViec" = 'DangLam'
+            """), {
+                "ma_tk": self.nguoi_dung.get("MaTK"),
+                "ma_nv": self.nguoi_dung.get("MaNV"),
+            }).first()
+            if not hop_le:
+                raise PermissionError("Tai khoan khong co quyen duyet cong.")
+
+            if gio_dang_xuat > session.execute(text("""
+                SELECT CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh'
+            """)).scalar_one():
+                raise ValueError("Khong the xac nhan gio lam trong tuong lai.")
+
+            ket_qua = session.execute(text("""
+                UPDATE "PHAN_CONG"
+                SET "GioDangNhap" = :vao,
+                    "GioDangXuat" = :ra,
+                    "DuCa" = :du_ca
+                WHERE "MaNV" = :nv AND "MaCa" = :ca AND "Ngay" = :ngay
+            """), {
+                "vao": gio_dang_nhap, "ra": gio_dang_xuat,
+                "du_ca": bool(du_ca),
+                "nv": ma_nv, "ca": ma_ca, "ngay": ngay,
+            })
+            if ket_qua.rowcount != 1:
+                raise ValueError("Khong tim thay phan cong can xac nhan.")
+        return True
 
     def thong_ke_thang(self, nam: int, thang: int):
         self._kiem_tra_quyen()
