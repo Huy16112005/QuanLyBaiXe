@@ -1,10 +1,12 @@
 """Man hinh theo doi cham cong va tong luong du kien (chi doc)."""
-from datetime import date
+from datetime import date, datetime, timedelta
+from PyQt6.QtCore import QDateTime
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QSpinBox, QTableWidget, QTableWidgetItem, QHeaderView, QMessageBox,
-    QTabWidget, QAbstractItemView,
+    QTabWidget, QAbstractItemView, QDialog, QDialogButtonBox,
+    QFormLayout, QDateTimeEdit, QCheckBox,
 )
 
 from app.services.tinh_luong import DichVuTinhLuong
@@ -55,6 +57,10 @@ class GiaoDienTinhLuong(QWidget):
         hang.addStretch()
         cot.addLayout(hang)
 
+        self.nut_duyet = QPushButton("Xem / xác nhận công đã chọn")
+        self.nut_duyet.clicked.connect(self.mo_xac_nhan)
+        cot.addWidget(self.nut_duyet)
+
         self.tong_quan = QLabel("")
         self.tong_quan.setWordWrap(True)
         cot.addWidget(self.tong_quan)
@@ -80,6 +86,75 @@ class GiaoDienTinhLuong(QWidget):
             bang.horizontalHeader().setStretchLastSection(True)
         self.tabs.addTab(self.bang_luong, "Tổng hợp theo nhân viên")
         self.tabs.addTab(self.bang_cham_cong, "Chi tiết phân công")
+        self.du_lieu_cham_cong = []
+        self.tai_du_lieu()
+
+    def mo_xac_nhan(self):
+        hang = self.bang_cham_cong.currentRow()
+        if hang < 0 or hang >= len(self.du_lieu_cham_cong):
+            QMessageBox.information(
+                self, "Chưa chọn ca", "Chọn một dòng trong tab Chi tiết phân công."
+            )
+            self.tabs.setCurrentWidget(self.bang_cham_cong)
+            return
+
+        pc = self.du_lieu_cham_cong[hang]
+        bat_dau = datetime.combine(pc["Ngay"], pc["GioBatDau"])
+        ket_thuc = datetime.combine(pc["Ngay"], pc["GioKetThuc"])
+        if ket_thuc <= bat_dau:
+            ket_thuc += timedelta(days=1)
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle(
+            f"Xác nhận công - {pc['HoTen']} - {pc['TenCa']}"
+        )
+        form = QFormLayout(dialog)
+        form.addRow("Ngày phân công", QLabel(pc["Ngay"].strftime("%d/%m/%Y")))
+        form.addRow("Vị trí", QLabel(pc["TenViTri"] or pc["MaViTri"]))
+
+        vao = QDateTimeEdit(dialog)
+        vao.setCalendarPopup(True)
+        vao.setDisplayFormat("dd/MM/yyyy HH:mm")
+        vao.setDateTime(QDateTime(pc["GioDangNhap"] or bat_dau))
+
+        ra = QDateTimeEdit(dialog)
+        ra.setCalendarPopup(True)
+        ra.setDisplayFormat("dd/MM/yyyy HH:mm")
+        ra.setDateTime(QDateTime(pc["GioDangXuat"] or ket_thuc))
+        form.addRow("Bắt đầu thực tế", vao)
+        form.addRow("Kết thúc thực tế", ra)
+
+        du_ca = QCheckBox("Xác nhận nhân viên đã làm đủ ca", dialog)
+        du_ca.setChecked(bool(pc["DuCa"]))
+        form.addRow("Kết quả", du_ca)
+        chu_thich = QLabel(
+            "Mốc tự ghi từ đăng nhập/đăng xuất chỉ để tham khảo. "
+            "Quản lý kiểm tra thực tế trước khi xác nhận."
+        )
+        chu_thich.setWordWrap(True)
+        form.addRow(chu_thich)
+
+        nut = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save
+            | QDialogButtonBox.StandardButton.Cancel,
+            parent=dialog,
+        )
+        nut.accepted.connect(dialog.accept)
+        nut.rejected.connect(dialog.reject)
+        form.addRow(nut)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        try:
+            self.dich_vu.xac_nhan_cong(
+                pc["MaNV"], pc["MaCa"], pc["Ngay"],
+                vao.dateTime().toPyDateTime(),
+                ra.dateTime().toPyDateTime(),
+                du_ca.isChecked(),
+            )
+        except Exception as exc:
+            QMessageBox.warning(self, "Không thể xác nhận công", str(exc))
+            return
         self.tai_du_lieu()
 
     @staticmethod
@@ -98,6 +173,7 @@ class GiaoDienTinhLuong(QWidget):
             QMessageBox.warning(self, "Không thể tải chấm công", str(exc))
             return
 
+        self.du_lieu_cham_cong = du_lieu["phan_cong"]
         self.bang_luong.setRowCount(0)
         self.bang_cham_cong.setRowCount(0)
         for nv in du_lieu["nhan_vien"]:
