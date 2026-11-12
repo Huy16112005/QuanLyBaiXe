@@ -169,12 +169,6 @@ class GiaoDienTinhLuong(QWidget):
         du_ca = QCheckBox("Xác nhận nhân viên đã làm đủ ca", dialog)
         du_ca.setChecked(bool(pc["DuCa"]))
         form.addRow("Kết quả", du_ca)
-        chu_thich = QLabel(
-            "Mốc tự ghi từ đăng nhập/đăng xuất chỉ để tham khảo. "
-            "Quản lý kiểm tra thực tế trước khi xác nhận."
-        )
-        chu_thich.setWordWrap(True)
-        form.addRow(chu_thich)
 
         nut = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save
