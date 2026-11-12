@@ -445,6 +445,10 @@ class GiaoDienQuanLy(QWidget):
             )
             
         
+        if ma_muc == "cham_cong_luong":
+            from app.ui.manager.tinh_luong import GiaoDienTinhLuong
+            return GiaoDienTinhLuong(nguoi_dung=self.nguoi_dung)
+
         # ===== CA LÀM & PHÂN CÔNG =====
         if ma_muc == "ca_lam":
             from app.ui.manager.ca_lam_phan_cong import (
