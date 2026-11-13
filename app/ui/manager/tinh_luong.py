@@ -1,12 +1,12 @@
 """Man hinh duyet cong, xem va luu bang luong thang tam tinh."""
 from datetime import date, datetime, timedelta
-from PyQt6.QtCore import QDateTime
+from PyQt6.QtCore import QDate, QDateTime
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QSpinBox, QTableWidget, QTableWidgetItem, QHeaderView, QMessageBox,
     QTabWidget, QAbstractItemView, QDialog, QDialogButtonBox,
-    QFormLayout, QDateTimeEdit, QCheckBox,
+    QFormLayout, QDateEdit, QDateTimeEdit, QCheckBox, QComboBox,
 )
 
 from app.services.tinh_luong import DichVuTinhLuong
@@ -83,7 +83,47 @@ class GiaoDienTinhLuong(QWidget):
             )
             bang.horizontalHeader().setStretchLastSection(True)
         self.tabs.addTab(self.bang_luong, "Tổng hợp theo nhân viên")
-        self.tabs.addTab(self.bang_cham_cong, "Chi tiết phân công")
+
+        # Bo loc chi dat trong tab Chi tiet phan cong.
+        # Hai tab tong hop / bang luong van xem theo thang o phia tren.
+        self.trang_cham_cong = QWidget()
+        cot_cham_cong = QVBoxLayout(self.trang_cham_cong)
+        cot_cham_cong.setContentsMargins(6, 8, 6, 6)
+        hang_loc = QHBoxLayout()
+        hang_loc.addWidget(QLabel("Hiển thị"))
+        self.kieu_loc = QComboBox()
+        self.kieu_loc.addItem("Theo ngày", "ngay")
+        self.kieu_loc.addItem("Theo tuần", "tuan")
+        self.kieu_loc.addItem("Cả tháng", "thang")
+        self.kieu_loc.setCurrentIndex(1)
+        hang_loc.addWidget(self.kieu_loc)
+
+        hang_loc.addWidget(QLabel("Ngày / tuần"))
+        self.ngay_loc = QDateEdit()
+        self.ngay_loc.setCalendarPopup(True)
+        self.ngay_loc.setDisplayFormat("dd/MM/yyyy")
+        self.ngay_loc.setDate(QDate.currentDate())
+        hang_loc.addWidget(self.ngay_loc)
+
+        hang_loc.addWidget(QLabel("Trạng thái"))
+        self.trang_thai_loc = QComboBox()
+        self.trang_thai_loc.addItem("Chờ xác nhận", "cho")
+        self.trang_thai_loc.addItem("Đã xác nhận", "da")
+        self.trang_thai_loc.addItem("Tất cả", "tat_ca")
+        hang_loc.addWidget(self.trang_thai_loc)
+        hang_loc.addStretch()
+        cot_cham_cong.addLayout(hang_loc)
+
+        self.ghi_chu_loc = QLabel("")
+        cot_cham_cong.addWidget(self.ghi_chu_loc)
+        cot_cham_cong.addWidget(self.bang_cham_cong, 1)
+        self.tabs.addTab(self.trang_cham_cong, "Chi tiết phân công")
+
+        self.toan_bo_phan_cong = []
+        self.du_lieu_cham_cong = []
+        self.kieu_loc.currentIndexChanged.connect(self.ap_dung_loc_cham_cong)
+        self.ngay_loc.dateChanged.connect(self.ap_dung_loc_cham_cong)
+        self.trang_thai_loc.currentIndexChanged.connect(self.ap_dung_loc_cham_cong)
 
         self.bang_da_luu = QTableWidget(0, 6)
         self.bang_da_luu.setHorizontalHeaderLabels([
@@ -98,7 +138,6 @@ class GiaoDienTinhLuong(QWidget):
         )
         self.bang_da_luu.horizontalHeader().setStretchLastSection(True)
         self.tabs.addTab(self.bang_da_luu, "Bảng lương đã lưu")
-        self.du_lieu_cham_cong = []
         self.tai_du_lieu()
 
     def mo_luu_bang_luong(self):
@@ -137,7 +176,7 @@ class GiaoDienTinhLuong(QWidget):
             QMessageBox.information(
                 self, "Chưa chọn ca", "Chọn một dòng trong tab Chi tiết phân công."
             )
-            self.tabs.setCurrentWidget(self.bang_cham_cong)
+            self.tabs.setCurrentWidget(self.trang_cham_cong)
             return
 
         pc = self.du_lieu_cham_cong[hang]
@@ -193,6 +232,77 @@ class GiaoDienTinhLuong(QWidget):
             return
         self.tai_du_lieu()
 
+    def ap_dung_loc_cham_cong(self, *_):
+        """Loc CHI TIET tu du lieu thang; khong doi so lieu luong."""
+        kieu = self.kieu_loc.currentData()
+        trang_thai = self.trang_thai_loc.currentData()
+        ngay_duoc_chon = self.ngay_loc.date().toPyDate()
+        if kieu == "tuan":
+            bat_dau_tuan = ngay_duoc_chon - timedelta(
+                days=ngay_duoc_chon.weekday()
+            )
+            ket_thuc_tuan = bat_dau_tuan + timedelta(days=6)
+
+        hien_tai = datetime.now()
+        du_lieu_loc = []
+        for pc in self.toan_bo_phan_cong:
+            ngay = pc["Ngay"]
+            if kieu == "ngay" and ngay != ngay_duoc_chon:
+                continue
+            if kieu == "tuan" and not (bat_dau_tuan <= ngay <= ket_thuc_tuan):
+                continue
+
+            ket_thuc_ca = datetime.combine(ngay, pc["GioKetThuc"])
+            if pc["GioKetThuc"] <= pc["GioBatDau"]:
+                ket_thuc_ca += timedelta(days=1)
+            da_ket_thuc = ket_thuc_ca <= hien_tai
+
+            if trang_thai == "cho" and (pc["DuCa"] or not da_ket_thuc):
+                continue
+            if trang_thai == "da" and not pc["DuCa"]:
+                continue
+            du_lieu_loc.append(pc)
+
+        # Chua xac nhan va da het ca len truoc, theo ngay cu den moi.
+        def thu_tu(pc):
+            ket_thuc = datetime.combine(pc["Ngay"], pc["GioKetThuc"])
+            if pc["GioKetThuc"] <= pc["GioBatDau"]:
+                ket_thuc += timedelta(days=1)
+            nhom = (0 if not pc["DuCa"] and ket_thuc <= hien_tai
+                    else 1 if pc["DuCa"] else 2)
+            return (nhom, pc["Ngay"], pc["GioBatDau"], pc["HoTen"])
+        du_lieu_loc.sort(key=thu_tu)
+
+        # Anh xa hang phai trung danh sach da loc de nhap dup dung nguoi.
+        self.du_lieu_cham_cong = du_lieu_loc
+        self.bang_cham_cong.setRowCount(0)
+        for pc in du_lieu_loc:
+            self._them_dong(self.bang_cham_cong, [
+                pc["Ngay"].strftime("%d/%m/%Y"),
+                pc["HoTen"],
+                pc["TenCa"],
+                pc["TenViTri"] or pc["MaViTri"],
+                _ngay_gio(pc["GioDangNhap"]),
+                _ngay_gio(pc["GioDangXuat"]),
+                "Có" if pc["DuCa"] else "Chưa",
+                _tien(pc["DonGiaCa"]) if pc["DonGiaCa"] is not None
+                    else "Chưa có giá",
+                _tien(pc["TienCa"]),
+            ])
+
+        if kieu == "ngay":
+            mo_ta = f"Ngày {ngay_duoc_chon:%d/%m/%Y}"
+        elif kieu == "tuan":
+            mo_ta = (f"Tuần {bat_dau_tuan:%d/%m/%Y} - "
+                     f"{ket_thuc_tuan:%d/%m/%Y}")
+        else:
+            mo_ta = f"Tháng {self.thang.value():02d}/{self.nam.value()}"
+        self.ngay_loc.setEnabled(kieu != "thang")
+        self.ghi_chu_loc.setText(
+            f"{mo_ta} | {len(du_lieu_loc)} phân công | "
+            "Lọc trong tháng đang chọn ở phía trên"
+        )
+
     @staticmethod
     def _them_dong(bang, gia_tri):
         vi_tri = bang.rowCount()
@@ -212,9 +322,17 @@ class GiaoDienTinhLuong(QWidget):
             QMessageBox.warning(self, "Không thể tải chấm công", str(exc))
             return
 
-        self.du_lieu_cham_cong = du_lieu["phan_cong"]
+        self.toan_bo_phan_cong = du_lieu["phan_cong"]
+        # Neu doi thang/năm: chon ngay 1 cua thang moi cho bo loc chi tiet.
+        if (self.ngay_loc.date().month() != self.thang.value()
+                or self.ngay_loc.date().year() != self.nam.value()):
+            self.ngay_loc.blockSignals(True)
+            self.ngay_loc.setDate(
+                QDate(self.nam.value(), self.thang.value(), 1)
+            )
+            self.ngay_loc.blockSignals(False)
+
         self.bang_luong.setRowCount(0)
-        self.bang_cham_cong.setRowCount(0)
         self.bang_da_luu.setRowCount(0)
         for nv in du_lieu["nhan_vien"]:
             self._them_dong(self.bang_luong, [
@@ -223,18 +341,7 @@ class GiaoDienTinhLuong(QWidget):
                 f"{nv['SoCaDem']}/{nv['TongCaDem']}",
                 nv["SoCaChuaDu"], _tien(nv["TongLuongDuKien"]),
             ])
-        for pc in du_lieu["phan_cong"]:
-            self._them_dong(self.bang_cham_cong, [
-                pc["Ngay"].strftime("%d/%m/%Y"),
-                pc["HoTen"],
-                pc["TenCa"],
-                pc["TenViTri"] or pc["MaViTri"],
-                _ngay_gio(pc["GioDangNhap"]),
-                _ngay_gio(pc["GioDangXuat"]),
-                "Có" if pc["DuCa"] else "Chưa",
-                _tien(pc["DonGiaCa"]) if pc["DonGiaCa"] is not None else "Chưa có giá",
-                _tien(pc["TienCa"]),
-            ])
+        self.ap_dung_loc_cham_cong()
         for bl in da_luu:
             self._them_dong(self.bang_da_luu, [
                 bl["MaBL"], bl["MaNV"], bl["HoTen"], bl["Thang"],
