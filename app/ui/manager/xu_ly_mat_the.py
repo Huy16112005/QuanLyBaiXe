@@ -878,9 +878,10 @@ class GiaoDienXuLyMatThe(QWidget):
             )
 
     def lam_moi(self):
-        """Đưa giao diện về trạng thái ban đầu."""
+        """Chỉ làm mới bộ lọc và danh sách hồ sơ đã lưu.
 
-        self.o_bien_so.clear()
+        Không xóa lượt gửi hoặc biên bản đang thao tác phía trên.
+        """
         self.o_tim_ho_so.clear()
         self.chon_khoang_ngay.blockSignals(True)
         self.chon_khoang_ngay.setCurrentIndex(0)
@@ -891,17 +892,4 @@ class GiaoDienXuLyMatThe(QWidget):
         ):
             widget.setVisible(False)
         self.trang_ho_so = 1
-
-        self.bang_luot.setRowCount(0)
-        self.danh_sach_luot = []
-
-        self.ma_luot = None
-        self._lam_trong_ban_nhap()
-
-        self.nut_in.setEnabled(False)
-
-        self.nhan_luot.setText(
-            "Chưa chọn lượt gửi."
-        )
-
         self.nap_lich_su()
