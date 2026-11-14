@@ -41,9 +41,9 @@ QPushButton {
     background: #009DA8;
     color: white;
     border: none;
-    border-radius: 7px;
+    border-radius: 8px;
     font-weight: 700;
-    padding: 9px 14px;
+    padding: 7px 14px;
 }
 QPushButton:hover {
     background: #008893;
@@ -59,9 +59,9 @@ QPushButton {
     background: #EAF8F9;
     color: #006F79;
     border: 1px solid #B9DBE0;
-    border-radius: 7px;
+    border-radius: 8px;
     font-weight: 600;
-    padding: 8px 13px;
+    padding: 7px 14px;
 }
 QPushButton:hover {
     background: #D7F0F2;
@@ -234,7 +234,7 @@ class GiaoDienXuLySuCo(QWidget):
         )
 
         nut_tim = QPushButton("Tra cứu")
-        nut_tim.setMinimumHeight(36)
+        nut_tim.setMinimumHeight(37)
         nut_tim.setStyleSheet(NUT_CHINH)
         nut_tim.clicked.connect(self.tra_cuu)
         hang_tim.addWidget(nut_tim)
@@ -305,6 +305,7 @@ class GiaoDienXuLySuCo(QWidget):
 
         hang_in = QHBoxLayout()
         self.nut_in = QPushButton("In biên bản")
+        self.nut_in.setMinimumHeight(37)
         self.nut_in.setStyleSheet(NUT_CHINH)
         self.nut_in.clicked.connect(self.in_bien_ban)
         hang_in.addWidget(self.nut_in)
@@ -320,7 +321,8 @@ class GiaoDienXuLySuCo(QWidget):
         self.nhan_tep.setWordWrap(True)
         hang_tai.addWidget(self.nhan_tep, 1)
         self.nut_tai = QPushButton("Tải biên bản đã ký")
-        self.nut_tai.setStyleSheet(NUT_CHINH)
+        self.nut_tai.setMinimumHeight(37)
+        self.nut_tai.setStyleSheet(NUT_PHU)
         self.nut_tai.clicked.connect(self.chon_tep)
         self.nut_tai.setEnabled(False)
         hang_tai.addWidget(self.nut_tai)
@@ -328,6 +330,7 @@ class GiaoDienXuLySuCo(QWidget):
 
         hang_hoan_tat = QHBoxLayout()
         self.nut_hoan_tat = QPushButton("Hoàn tất xử lý")
+        self.nut_hoan_tat.setMinimumHeight(37)
         self.nut_hoan_tat.setStyleSheet(NUT_CHINH)
         self.nut_hoan_tat.setEnabled(False)
         self.nut_hoan_tat.clicked.connect(self.hoan_tat_xu_ly)
@@ -356,7 +359,7 @@ class GiaoDienXuLySuCo(QWidget):
         )
         nut_lam_moi.setStyleSheet(NUT_PHU)
         nut_lam_moi.clicked.connect(
-            self.tai_danh_sach_su_co
+            self.lam_moi_danh_sach
         )
         hang_ds.addWidget(nut_lam_moi)
 
@@ -475,6 +478,18 @@ class GiaoDienXuLySuCo(QWidget):
     def loc_ho_so(self):
         self.trang_ho_so = 1
         self.tai_danh_sach_su_co()
+
+    def lam_moi_danh_sach(self):
+        self.o_tim_ho_so.clear()
+        self.chon_khoang_ngay.blockSignals(True)
+        self.chon_khoang_ngay.setCurrentIndex(0)
+        self.chon_khoang_ngay.blockSignals(False)
+        for widget in (
+            self.nhan_tu_ngay, self.o_tu_ngay,
+            self.nhan_den_ngay, self.o_den_ngay
+        ):
+            widget.setVisible(False)
+        self.loc_ho_so()
 
     def chuyen_trang_ho_so(self, buoc):
         trang_moi = self.trang_ho_so + buoc
