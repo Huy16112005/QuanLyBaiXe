@@ -37,12 +37,10 @@ class TraCuuLuotGuiService:
             raise LoiTraCuuLuotGui("Phiên quản lý không hợp lệ hoặc đã bị khóa.")
 
     def tim_kiem(self, nguoi_dung, tu_khoa="", trang_thai="",
-                 thanh_toan="", ma_loai="", tu_ngay=None, den_ngay=None):
+                 ma_loai="", tu_ngay=None, den_ngay=None):
         """Trả về tối đa 500 lượt mới nhất theo bộ lọc; không sửa dữ liệu."""
         if trang_thai not in ("", "DangGui", "DaRa"):
             raise LoiTraCuuLuotGui("Trạng thái lượt gửi không hợp lệ.")
-        if thanh_toan not in ("", "da_thu", "chua_co_phieu"):
-            raise LoiTraCuuLuotGui("Bộ lọc thanh toán không hợp lệ.")
         if ma_loai not in ("", "LX01", "LX02", "LX03", "LX04"):
             raise LoiTraCuuLuotGui("Loại xe không hợp lệ.")
         if (tu_ngay is None) != (den_ngay is None):
@@ -55,7 +53,7 @@ class TraCuuLuotGuiService:
         tham_so = {"gioi_han": self.GIOI_HAN}
 
         if tu_khoa:
-            # Tìm theo biển số, mã lượt hoặc mã phiếu. Escape ký tự LIKE.
+            # Tìm theo biển số hoặc mã lượt. Escape ký tự LIKE.
             khong_dau = tu_khoa.upper().replace("-", "").replace(".", "").replace(" ", "")
             def thoat(s):
                 return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -72,10 +70,6 @@ class TraCuuLuotGuiService:
         if trang_thai:
             dieu_kien.append('lg."TrangThai" = :trang_thai')
             tham_so["trang_thai"] = trang_thai
-        if thanh_toan == "da_thu":
-            dieu_kien.append("""lg."TrangThai" = 'DaRa' AND lg."SoTien" IS NOT NULL""")
-        elif thanh_toan == "chua_co_phieu":
-            dieu_kien.append("""lg."TrangThai" = 'DangGui'""")
         if ma_loai:
             dieu_kien.append('lg."MaLoai" = :ma_loai')
             tham_so["ma_loai"] = ma_loai
