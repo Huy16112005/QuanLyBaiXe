@@ -120,14 +120,14 @@ class GiaoDienLuotGuiThanhToan(QWidget):
         tieu_de = QLabel("LƯỢT GỬI & THANH TOÁN")
         tieu_de.setStyleSheet("font-size: 21px; font-weight: 700; color: #20354D;")
         cot.addWidget(tieu_de)
-        mo_ta = QLabel("Tra cứu lịch sử xe vào/ra và phiếu thanh toán. Chỉ xem, không thu tiền tại đây.")
+        mo_ta = QLabel("Tra cứu lịch sử xe vào/ra và số tiền đã thu. Chỉ xem, không thu tiền tại đây.")
         mo_ta.setStyleSheet("color: #6A7C8E;")
         mo_ta.setWordWrap(True)
         cot.addWidget(mo_ta)
 
         hang_tim = QHBoxLayout()
         self.o_tim = QLineEdit()
-        self.o_tim.setPlaceholderText("Tìm biển số, mã lượt gửi hoặc mã phiếu...")
+        self.o_tim.setPlaceholderText("Tìm biển số hoặc mã lượt gửi...")
         self.o_tim.setClearButtonEnabled(True)
         self.o_tim.returnPressed.connect(self.tai_du_lieu)
         hang_tim.addWidget(self.o_tim, 1)
@@ -140,14 +140,11 @@ class GiaoDienLuotGuiThanhToan(QWidget):
         self.o_trang_thai = QComboBox()
         for ten, ma in [("Tất cả lượt gửi", ""), ("Đang gửi", "DangGui"), ("Đã ra", "DaRa")]:
             self.o_trang_thai.addItem(ten, ma)
-        self.o_thanh_toan = QComboBox()
-        for ten, ma in [("Tất cả thanh toán", ""), ("Đã thanh toán", "da_thu"), ("Chưa thanh toán", "chua_co_phieu")]:
-            self.o_thanh_toan.addItem(ten, ma)
         self.o_loai_xe = QComboBox()
         for ten, ma in [("Tất cả xe", ""), ("Xe máy", "LX01"), ("Xe khách/buýt", "LX02"),
                         ("Xe tải", "LX03"), ("Xe container", "LX04")]:
             self.o_loai_xe.addItem(ten, ma)
-        for o in (self.o_trang_thai, self.o_thanh_toan, self.o_loai_xe):
+        for o in (self.o_trang_thai, self.o_loai_xe):
             hang_loc.addWidget(o, 1)
             o.currentIndexChanged.connect(self.tai_du_lieu)
         cot.addLayout(hang_loc)
@@ -223,7 +220,6 @@ class GiaoDienLuotGuiThanhToan(QWidget):
                 self.nguoi_dung,
                 tu_khoa=self.o_tim.text(),
                 trang_thai=self.o_trang_thai.currentData() or "",
-                thanh_toan=self.o_thanh_toan.currentData() or "",
                 ma_loai=self.o_loai_xe.currentData() or "",
                 tu_ngay=tu, den_ngay=den,
             )
