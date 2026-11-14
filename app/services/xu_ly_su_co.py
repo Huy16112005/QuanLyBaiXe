@@ -206,6 +206,69 @@ class XuLySuCoService:
             """)).mappings().all()
             return [dict(row) for row in rows]
 
+    def tim_ho_so_phan_trang(
+        self, nguoi_dung, tu_khoa="", tu_ngay=None, den_ngay=None,
+        trang=1, moi_trang=20,
+    ):
+        """Tra cứu toàn bộ hồ sơ đã lưu, lọc ở PostgreSQL trước khi phân trang."""
+        tu_khoa = str(tu_khoa or "").strip().upper()[:60]
+        bien_so = self._chuan_hoa_bien_so(tu_khoa)
+        trang = max(1, int(trang))
+        moi_trang = max(1, min(100, int(moi_trang)))
+        tham_so = {
+            "tu_khoa": tu_khoa,
+            "bien_so": bien_so,
+            "tu_ngay": tu_ngay,
+            "den_ngay": den_ngay,
+        }
+        dieu_kien = """
+            FROM public."BIEN_BAN_SU_CO" bb
+            JOIN public."LUOT_GUI" lg
+              ON lg."MaLuot" = bb."MaLuot"
+            JOIN public."NHAN_VIEN" nv
+              ON nv."MaNV" = bb."MaNVLap"
+            WHERE (
+                :tu_khoa = ''
+                OR UPPER(bb."MaBB") LIKE '%' || :tu_khoa || '%'
+                OR UPPER(lg."BienSoVao") LIKE '%' || :tu_khoa || '%'
+                OR (
+                    :bien_so <> ''
+                    AND UPPER(REGEXP_REPLACE(
+                        COALESCE(lg."BienSoVao", ''),
+                        '[^A-Za-z0-9]', '', 'g'
+                    )) LIKE '%' || :bien_so || '%'
+                )
+            )
+            AND (
+                CAST(:tu_ngay AS date) IS NULL
+                OR bb."NgayLap" >= CAST(:tu_ngay AS date)
+            )
+            AND (
+                CAST(:den_ngay AS date) IS NULL
+                OR bb."NgayLap" <= CAST(:den_ngay AS date)
+            )
+        """
+        with SessionLocal() as session:
+            self._kiem_tra_quyen(session, nguoi_dung)
+            self._kiem_tra_cau_truc(session)
+            tong = session.execute(
+                text("SELECT COUNT(*) " + dieu_kien), tham_so
+            ).scalar_one()
+            tham_so.update({
+                "gioi_han": moi_trang,
+                "bo_qua": (trang - 1) * moi_trang,
+            })
+            rows = session.execute(text("""
+                SELECT bb."MaBB", bb."MaLuot",
+                       lg."BienSoVao", bb."NgayLap",
+                       bb."DuongDanTep", bb."SoTienBoiThuong",
+                       nv."HoTen" AS "NguoiLap"
+            """ + dieu_kien + """
+                ORDER BY bb."NgayLap" DESC, bb."MaBB" DESC
+                LIMIT :gioi_han OFFSET :bo_qua
+            """), tham_so).mappings().all()
+        return [dict(row) for row in rows], tong
+
     def tao_ban_in(self, nguoi_dung, ma_luot, so_tien_boi_thuong=0):
         """Tao du lieu PDF ma chua ghi bien ban xuong CSDL."""
         ma_luot = str(ma_luot or "").strip()
