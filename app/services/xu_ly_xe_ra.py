@@ -813,7 +813,9 @@ class CheckoutService:
                     "Vui long kiem tra lai."
                 )
 
-            # 1. Lap bien ban mat the
+            # 1. Lap bien ban mat the theo CDM moi.
+            # Thong tin khach/giay to nam trong ban in da ky,
+            # khong luu vao cac cot legacy cua BIEN_BAN_MAT_THE.
             session.execute(
                 text("""
                     INSERT INTO "BIEN_BAN_MAT_THE" (
@@ -821,21 +823,17 @@ class CheckoutService:
                         "MaLuot",
                         "MaNVLap",
                         "NgayLap",
-                        "HoTenKhach",
-                        "SoCCCD",
-                        "SoGiayDangKyXe",
-                        "GhiChu",
+                        "ThoiGianLap",
+                        "PhiMatThe",
                         "DuongDanTep"
                     )
                     VALUES (
                         :ma_bbmt,
                         :ma_luot,
                         :ma_nv,
-                        CURRENT_DATE,
-                        :ho_ten,
-                        :cccd,
-                        :giay_dang_ky,
-                        :ghi_chu,
+                        :ngay_lap,
+                        :thoi_gian_lap,
+                        :phi_mat_the,
                         :duong_dan_tep
                     )
                 """),
@@ -843,10 +841,9 @@ class CheckoutService:
                     "ma_bbmt": ma_bbmt,
                     "ma_luot": xe["MaLuot"],
                     "ma_nv": tai_khoan["MaNV"],
-                    "ho_ten": ho_ten_khach,
-                    "cccd": so_cccd,
-                    "giay_dang_ky": so_giay_dang_ky_xe,
-                    "ghi_chu": ghi_chu,
+                    "ngay_lap": gio_ra.date(),
+                    "thoi_gian_lap": gio_ra,
+                    "phi_mat_the": phi_mat_the,
                     "duong_dan_tep": duong_dan_tep,
                 }
             )
