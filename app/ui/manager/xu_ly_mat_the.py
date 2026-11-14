@@ -4,11 +4,14 @@
 from decimal import Decimal
 from pathlib import Path
 
-from PyQt6.QtCore import Qt, QUrl
+from PyQt6.QtCore import Qt, QUrl, QDate
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
+    QComboBox,
+    QDateEdit,
+    QScrollArea,
     QFrame,
     QGroupBox,
     QHBoxLayout,
@@ -54,6 +57,9 @@ class GiaoDienXuLyMatThe(QWidget):
         self.ma_luot = None
         self.ban_in = None
         self.duong_dan_tep = ""
+        self.trang_ho_so = 1
+        self.tong_ho_so = 0
+        self.so_ho_so_moi_trang = 20
 
         self.tao_giao_dien()
         self.nap_lich_su()
@@ -123,7 +129,7 @@ class GiaoDienXuLyMatThe(QWidget):
                 font-weight: 750;
             }
 
-            QLineEdit {
+            QLineEdit, QComboBox, QDateEdit {
                 background: white;
                 border: 1px solid #CBDDE8;
                 border-radius: 7px;
@@ -131,7 +137,7 @@ class GiaoDienXuLyMatThe(QWidget):
                 min-height: 22px;
             }
 
-            QLineEdit:focus {
+            QLineEdit:focus, QComboBox:focus, QDateEdit:focus {
                 border: 1px solid #009DA8;
             }
 
@@ -198,7 +204,15 @@ class GiaoDienXuLyMatThe(QWidget):
             }
         """)
 
-        cot = QVBoxLayout(self)
+        ngoai = QVBoxLayout(self)
+        ngoai.setContentsMargins(0, 0, 0, 0)
+        cuon = QScrollArea()
+        cuon.setWidgetResizable(True)
+        cuon.setFrameShape(QFrame.Shape.NoFrame)
+        ngoai.addWidget(cuon)
+        noi_dung = QWidget()
+        cuon.setWidget(noi_dung)
+        cot = QVBoxLayout(noi_dung)
         cot.setContentsMargins(0, 0, 0, 0)
         cot.setSpacing(14)
 
@@ -340,13 +354,6 @@ class GiaoDienXuLyMatThe(QWidget):
         )
         hang_lich_su.addStretch()
 
-        nut_mo = self.tao_nut(
-            "Mở biên bản"
-        )
-        nut_mo.clicked.connect(
-            self.mo_bien_ban
-        )
-
         nut_lam_moi = self.tao_nut(
             "Làm mới"
         )
@@ -354,10 +361,56 @@ class GiaoDienXuLyMatThe(QWidget):
             self.lam_moi
         )
 
-        hang_lich_su.addWidget(nut_mo)
         hang_lich_su.addWidget(nut_lam_moi)
 
         cot.addLayout(hang_lich_su)
+
+        hang_loc = QHBoxLayout()
+        self.o_tim_ho_so = QLineEdit()
+        self.o_tim_ho_so.setPlaceholderText(
+            "Tìm hồ sơ theo biển số hoặc mã biên bản..."
+        )
+        self.o_tim_ho_so.returnPressed.connect(self.loc_ho_so)
+        hang_loc.addWidget(self.o_tim_ho_so, 1)
+
+        self.chon_khoang_ngay = QComboBox()
+        for nhan, gia_tri in [
+            ("Mọi thời gian", "all"),
+            ("7 ngày gần đây", "7"),
+            ("30 ngày gần đây", "30"),
+            ("Tháng này", "month"),
+            ("Tùy chọn ngày", "custom"),
+        ]:
+            self.chon_khoang_ngay.addItem(nhan, gia_tri)
+        self.chon_khoang_ngay.currentIndexChanged.connect(
+            self.doi_khoang_ngay
+        )
+        hang_loc.addWidget(self.chon_khoang_ngay)
+
+        nut_loc = self.tao_nut("Lọc hồ sơ")
+        nut_loc.clicked.connect(self.loc_ho_so)
+        hang_loc.addWidget(nut_loc)
+        cot.addLayout(hang_loc)
+
+        hang_ngay = QHBoxLayout()
+        self.nhan_tu_ngay = QLabel("Từ ngày")
+        self.o_tu_ngay = QDateEdit()
+        self.o_tu_ngay.setCalendarPopup(True)
+        self.o_tu_ngay.setDisplayFormat("dd/MM/yyyy")
+        self.o_tu_ngay.setDate(QDate.currentDate().addDays(-30))
+        self.nhan_den_ngay = QLabel("Đến")
+        self.o_den_ngay = QDateEdit()
+        self.o_den_ngay.setCalendarPopup(True)
+        self.o_den_ngay.setDisplayFormat("dd/MM/yyyy")
+        self.o_den_ngay.setDate(QDate.currentDate())
+        for widget in (
+            self.nhan_tu_ngay, self.o_tu_ngay,
+            self.nhan_den_ngay, self.o_den_ngay
+        ):
+            hang_ngay.addWidget(widget)
+            widget.setVisible(False)
+        hang_ngay.addStretch()
+        cot.addLayout(hang_ngay)
 
         self.bang_ho_so = self.tao_bang([
             "Số biên bản",
@@ -374,6 +427,62 @@ class GiaoDienXuLyMatThe(QWidget):
         )
 
         cot.addWidget(self.bang_ho_so)
+
+        hang_trang = QHBoxLayout()
+        self.nhan_phan_trang = QLabel("Chưa có hồ sơ")
+        hang_trang.addWidget(self.nhan_phan_trang)
+        hang_trang.addStretch()
+        self.nut_truoc = self.tao_nut("Trước")
+        self.nut_truoc.clicked.connect(
+            lambda: self.chuyen_trang_ho_so(-1)
+        )
+        self.nut_sau = self.tao_nut("Sau")
+        self.nut_sau.clicked.connect(
+            lambda: self.chuyen_trang_ho_so(1)
+        )
+        hang_trang.addWidget(self.nut_truoc)
+        hang_trang.addWidget(self.nut_sau)
+        cot.addLayout(hang_trang)
+
+    def _khoang_ngay_loc(self):
+        che_do = self.chon_khoang_ngay.currentData()
+        hom_nay = QDate.currentDate()
+        if che_do == "7":
+            return hom_nay.addDays(-6).toPyDate(), hom_nay.toPyDate()
+        if che_do == "30":
+            return hom_nay.addDays(-29).toPyDate(), hom_nay.toPyDate()
+        if che_do == "month":
+            return (
+                QDate(hom_nay.year(), hom_nay.month(), 1).toPyDate(),
+                hom_nay.toPyDate(),
+            )
+        if che_do == "custom":
+            return self.o_tu_ngay.date().toPyDate(), self.o_den_ngay.date().toPyDate()
+        return None, None
+
+    def doi_khoang_ngay(self, *_):
+        tuy_chon = self.chon_khoang_ngay.currentData() == "custom"
+        for widget in (
+            self.nhan_tu_ngay, self.o_tu_ngay,
+            self.nhan_den_ngay, self.o_den_ngay
+        ):
+            widget.setVisible(tuy_chon)
+        if not tuy_chon:
+            self.loc_ho_so()
+
+    def loc_ho_so(self):
+        self.trang_ho_so = 1
+        self.nap_lich_su()
+
+    def chuyen_trang_ho_so(self, buoc):
+        trang_moi = self.trang_ho_so + buoc
+        so_trang = max(
+            1, (self.tong_ho_so + self.so_ho_so_moi_trang - 1)
+            // self.so_ho_so_moi_trang
+        )
+        if 1 <= trang_moi <= so_trang:
+            self.trang_ho_so = trang_moi
+            self.nap_lich_su()
 
     def _lam_trong_ban_nhap(self):
         """Xóa thông tin biên bản đang thao tác."""
@@ -600,30 +709,35 @@ class GiaoDienXuLyMatThe(QWidget):
             )
 
     def nap_lich_su(self):
-        """Tải lịch sử các biên bản đã lưu."""
-
+        """Tải hồ sơ mất thẻ đã lọc, có phân trang."""
         try:
-            self.danh_sach_ho_so = (
-                self.dich_vu.lich_su(
-                    self.nguoi_dung
+            tu_ngay, den_ngay = self._khoang_ngay_loc()
+            if tu_ngay and den_ngay and tu_ngay > den_ngay:
+                QMessageBox.warning(
+                    self, "Khoảng ngày không hợp lệ",
+                    "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc."
                 )
-            )
+                return
 
-            self.bang_ho_so.setRowCount(
-                len(self.danh_sach_ho_so)
+            ds, tong = self.dich_vu.lich_su_phan_trang(
+                self.nguoi_dung,
+                tu_khoa=self.o_tim_ho_so.text(),
+                tu_ngay=tu_ngay,
+                den_ngay=den_ngay,
+                trang=self.trang_ho_so,
+                moi_trang=self.so_ho_so_moi_trang,
             )
+            self.danh_sach_ho_so = ds
+            self.tong_ho_so = tong
+            self.bang_ho_so.setRowCount(len(ds))
 
-            for i, ho_so in enumerate(
-                self.danh_sach_ho_so
-            ):
+            for i, ho_so in enumerate(ds):
                 ngay_gio = ho_so["ThoiGianLap"]
-
                 ngay_lap = (
                     hien_gio(ngay_gio)
                     if ngay_gio
                     else str(ho_so["NgayLap"])
                 )
-
                 cac_gia_tri = [
                     ho_so["MaBBMT"],
                     ho_so["BienSoVao"],
@@ -631,21 +745,32 @@ class GiaoDienXuLyMatThe(QWidget):
                     ho_so["HoTen"],
                     hien_tien(ho_so["PhiMatThe"]),
                 ]
-
-                for j, gia_tri in enumerate(
-                    cac_gia_tri
-                ):
+                for j, gia_tri in enumerate(cac_gia_tri):
                     self.bang_ho_so.setItem(
-                        i,
-                        j,
-                        self.tao_o(gia_tri),
+                        i, j, self.tao_o(gia_tri)
                     )
+
+            so_trang = max(
+                1, (tong + self.so_ho_so_moi_trang - 1)
+                // self.so_ho_so_moi_trang
+            )
+            bat_dau = (
+                (self.trang_ho_so - 1) * self.so_ho_so_moi_trang + 1
+                if tong else 0
+            )
+            ket_thuc = min(
+                self.trang_ho_so * self.so_ho_so_moi_trang, tong
+            )
+            self.nhan_phan_trang.setText(
+                f"Hồ sơ {bat_dau}–{ket_thuc} / {tong}"
+                f"  |  Trang {self.trang_ho_so}/{so_trang}"
+            )
+            self.nut_truoc.setEnabled(self.trang_ho_so > 1)
+            self.nut_sau.setEnabled(self.trang_ho_so < so_trang)
 
         except Exception as exc:
             QMessageBox.warning(
-                self,
-                "Không thể tải lịch sử",
-                str(exc),
+                self, "Không thể tải lịch sử", str(exc)
             )
 
     def mo_bien_ban(self):
@@ -691,6 +816,12 @@ class GiaoDienXuLyMatThe(QWidget):
         """Đưa giao diện về trạng thái ban đầu."""
 
         self.o_bien_so.clear()
+        self.o_tim_ho_so.clear()
+        self.chon_khoang_ngay.blockSignals(True)
+        self.chon_khoang_ngay.setCurrentIndex(0)
+        self.chon_khoang_ngay.blockSignals(False)
+        self.doi_khoang_ngay()
+        self.trang_ho_so = 1
 
         self.bang_luot.setRowCount(0)
         self.danh_sach_luot = []
