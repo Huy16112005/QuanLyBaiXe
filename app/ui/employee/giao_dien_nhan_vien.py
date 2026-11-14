@@ -1,6 +1,7 @@
 
 """Cửa sổ nhân viên tại các trạm V1, V2, R1, R2."""
 from PyQt6.QtCore import QTimer
+from PyQt6.QtWidgets import QMessageBox
 
 from app.services.dong_bo_suc_chua import (
     LuongDongBoSucChua,
@@ -264,9 +265,43 @@ class GiaoDienNhanVien(QWidget):
             )
 
     def dang_xuat(self):
+        # Dung luong dong bo truoc khi dong cua so de tranh
+        # 'QThread: Destroyed while thread is still running'.
+        if not self._dung_dong_bo():
+            QMessageBox.warning(
+                self,
+                "Chưa thể đăng xuất",
+                "Luồng đồng bộ bãi xe chưa dừng. Vui lòng thử lại.",
+            )
+            return
+        # Show login first: otherwise QApplication may exit when
+        # the last visible application window is closed.
         self.xu_ly_dang_xuat()
         self.close()
-        
+
+    def _dung_dong_bo(self):
+        if hasattr(self, "hen_gio_suc_chua"):
+            self.hen_gio_suc_chua.stop()
+
+        luong = getattr(self, "luong_dong_bo", None)
+        if luong is not None and luong.isRunning():
+            luong.requestInterruption()
+            if not luong.wait(10000):
+                return False
+
+        # Trang cong vao co QThread AI rieng; dong cua so cha khong
+        # tu dong goi closeEvent cua tat ca trang con.
+        giao_dien_vao = getattr(self, "giao_dien_vao", None)
+        if giao_dien_vao is not None:
+            giao_dien_vao.dong_camera()
+            luong_ai = getattr(giao_dien_vao, "luong_ai", None)
+            if luong_ai is not None and luong_ai.isRunning():
+                luong_ai.requestInterruption()
+                luong_ai.quit()
+                if not luong_ai.wait(12000):
+                    return False
+        return True
+
     def cap_nhat_suc_chua_tu_dong(self):
         """Tự cập nhật chỗ trống khi đang xem cổng vào."""
 
@@ -281,13 +316,8 @@ class GiaoDienNhanVien(QWidget):
 
 
     def closeEvent(self, event):
-        """Dừng bộ lắng nghe khi đóng cửa sổ."""
-
-        if hasattr(self, "hen_gio_suc_chua"):
-            self.hen_gio_suc_chua.stop()
-
-        if hasattr(self, "luong_dong_bo"):
-            self.luong_dong_bo.requestInterruption()
-            self.luong_dong_bo.wait(6000)
-
+        """Khong dong khi luong nen van con chay."""
+        if not self._dung_dong_bo():
+            event.ignore()
+            return
         super().closeEvent(event)

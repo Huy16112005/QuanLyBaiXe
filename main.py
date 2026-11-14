@@ -6,11 +6,13 @@ import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
+from PyQt6.QtCore import QThread
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
 from app.ui.auth.dang_nhap import CuaSoDangNhap
 from app.ui.manager.giao_dien_quan_ly import GiaoDienQuanLy
 from app.ui.employee.giao_dien_nhan_vien import GiaoDienNhanVien
+from app.services.ghi_nhan_gio_cong import GhiNhanGioCong
 
 
 def doc_cau_hinh():
@@ -35,10 +37,26 @@ class UngDung:
 
         self.cua_so_dang_nhap = CuaSoDangNhap()
         self.cua_so_chinh = None
+        self.nguoi_dung_hien_tai = None
 
         self.cua_so_dang_nhap.dang_nhap_thanh_cong.connect(
             self.mo_man_hinh_chinh
         )
+
+    @staticmethod
+    def _dung_luong_cua_so(cua_so):
+        """Khong huy QWidget khi con QThread dang chay trong cay con."""
+        if cua_so is None:
+            return True
+
+        for luong in cua_so.findChildren(QThread):
+            if not luong.isRunning():
+                continue
+            luong.requestInterruption()
+            luong.quit()
+            if not luong.wait(12000):
+                return False
+        return True
 
     def mo_man_hinh_chinh(self, nguoi_dung):
         vai_tro = nguoi_dung.get("VaiTro")
@@ -74,11 +92,37 @@ class UngDung:
             )
             return
 
+        # Qt se huy cua so cu khi tham chieu Python cuoi bi thay.
+        # Bao dam khong con QThread chay truoc khi thay the no.
+        if not self._dung_luong_cua_so(self.cua_so_chinh):
+            QMessageBox.warning(
+                self.cua_so_dang_nhap,
+                "Chưa thể chuyển tài khoản",
+                "Luồng của phiên trước chưa dừng. Vui lòng thử lại.",
+            )
+            cua_so.close()
+            return
+
         self.cua_so_chinh = cua_so
+        self.nguoi_dung_hien_tai = nguoi_dung
         self.cua_so_chinh.show()
         self.cua_so_dang_nhap.hide()
 
+        # Chi ho tro ghi moc thoi gian; khong tu xac nhan DuCa.
+        # Dang nhap van thanh cong ke ca khi khong co phan cong.
+        if vai_tro == "NhanVien":
+            try:
+                GhiNhanGioCong.ghi_dang_nhap(nguoi_dung)
+            except Exception as loi:
+                print("Khong ghi duoc gio cong khi dang nhap:", loi)
+
     def quay_lai_dang_nhap(self):
+        if self.nguoi_dung_hien_tai is not None:
+            try:
+                GhiNhanGioCong.ghi_dang_xuat(self.nguoi_dung_hien_tai)
+            except Exception as loi:
+                print("Khong ghi duoc gio cong khi dang xuat:", loi)
+        self.nguoi_dung_hien_tai = None
         self.cua_so_dang_nhap.o_mat_khau.clear()
         self.cua_so_dang_nhap.thong_bao.clear()
         self.cua_so_dang_nhap.nguoi_dung = None

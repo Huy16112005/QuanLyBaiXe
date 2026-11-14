@@ -62,7 +62,6 @@ class HopThoaiLichSuLuotGui(QDialog):
         form.setSpacing(12)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
 
-        ma_phieu = luot.get("MaPhieu")
         phi_mat_the = luot.get("PhiMatThe") or 0
         so_tien = luot.get("SoTien")
         phi_gui = Decimal(str(so_tien)) - Decimal(str(phi_mat_the)) if so_tien is not None else None
@@ -81,12 +80,11 @@ class HopThoaiLichSuLuotGui(QDialog):
             ("Trạng thái", "Đang gửi" if luot.get("TrangThai") == "DangGui" else "Đã ra"),
             ("Nhân viên nhận xe", luot.get("NhanVienVao")),
             ("Biên bản mất thẻ", luot.get("MaBBMT") or "Không có"),
-            ("Mã phiếu thanh toán", ma_phieu or "Chưa có"),
-            ("Thời gian thanh toán", hien_ngay(luot.get("GioThanhToan"))),
+                        ("Thời gian hoàn tất", hien_ngay(luot.get("GioThanhToan"))),
             ("Nhân viên thu tiền", luot.get("NhanVienThu")),
             ("Kết quả đối chiếu", luot.get("KetQuaDoiChieu")),
             ("Phí gửi xe", hien_tien(phi_gui)),
-            ("Phí mất thẻ", hien_tien(phi_mat_the) if ma_phieu else "—"),
+            ("Phí mất thẻ", hien_tien(phi_mat_the) if luot.get("TrangThai") == "DaRa" else "—"),
             ("Tổng tiền đã thu", hien_tien(so_tien)),
         ]
         for ten, gia_tri in cac_truong:
@@ -122,14 +120,14 @@ class GiaoDienLuotGuiThanhToan(QWidget):
         tieu_de = QLabel("LƯỢT GỬI & THANH TOÁN")
         tieu_de.setStyleSheet("font-size: 21px; font-weight: 700; color: #20354D;")
         cot.addWidget(tieu_de)
-        mo_ta = QLabel("Tra cứu lịch sử xe vào/ra và phiếu thanh toán. Chỉ xem, không thu tiền tại đây.")
+        mo_ta = QLabel("Tra cứu lịch sử xe vào/ra và số tiền đã thu. Chỉ xem, không thu tiền tại đây.")
         mo_ta.setStyleSheet("color: #6A7C8E;")
         mo_ta.setWordWrap(True)
         cot.addWidget(mo_ta)
 
         hang_tim = QHBoxLayout()
         self.o_tim = QLineEdit()
-        self.o_tim.setPlaceholderText("Tìm biển số, mã lượt gửi hoặc mã phiếu...")
+        self.o_tim.setPlaceholderText("Tìm biển số hoặc mã lượt gửi...")
         self.o_tim.setClearButtonEnabled(True)
         self.o_tim.returnPressed.connect(self.tai_du_lieu)
         hang_tim.addWidget(self.o_tim, 1)
@@ -142,14 +140,11 @@ class GiaoDienLuotGuiThanhToan(QWidget):
         self.o_trang_thai = QComboBox()
         for ten, ma in [("Tất cả lượt gửi", ""), ("Đang gửi", "DangGui"), ("Đã ra", "DaRa")]:
             self.o_trang_thai.addItem(ten, ma)
-        self.o_thanh_toan = QComboBox()
-        for ten, ma in [("Tất cả thanh toán", ""), ("Đã thanh toán", "da_thu"), ("Chưa có phiếu", "chua_co_phieu")]:
-            self.o_thanh_toan.addItem(ten, ma)
         self.o_loai_xe = QComboBox()
         for ten, ma in [("Tất cả xe", ""), ("Xe máy", "LX01"), ("Xe khách/buýt", "LX02"),
                         ("Xe tải", "LX03"), ("Xe container", "LX04")]:
             self.o_loai_xe.addItem(ten, ma)
-        for o in (self.o_trang_thai, self.o_thanh_toan, self.o_loai_xe):
+        for o in (self.o_trang_thai, self.o_loai_xe):
             hang_loc.addWidget(o, 1)
             o.currentIndexChanged.connect(self.tai_du_lieu)
         cot.addLayout(hang_loc)
@@ -225,7 +220,6 @@ class GiaoDienLuotGuiThanhToan(QWidget):
                 self.nguoi_dung,
                 tu_khoa=self.o_tim.text(),
                 trang_thai=self.o_trang_thai.currentData() or "",
-                thanh_toan=self.o_thanh_toan.currentData() or "",
                 ma_loai=self.o_loai_xe.currentData() or "",
                 tu_ngay=tu, den_ngay=den,
             )
@@ -238,9 +232,9 @@ class GiaoDienLuotGuiThanhToan(QWidget):
         self.bang.setRowCount(0)
         for i, dong in enumerate(self.du_lieu):
             self.bang.insertRow(i)
-            da_thu = bool(dong.get("MaPhieu"))
+            da_thu = dong.get("TrangThai") == "DaRa" and dong.get("SoTien") is not None
             trang_thai = "Đang gửi" if dong.get("TrangThai") == "DangGui" else "Đã ra"
-            ttoan = "Đã thanh toán" if da_thu else "Chưa có phiếu"
+            ttoan = "Đã thanh toán" if da_thu else "Chưa thanh toán"
             cot = [
                 dong.get("BienSoVao") or "—",
                 dong.get("TenLoai") or dong.get("MaLoai") or "—",
@@ -261,12 +255,12 @@ class GiaoDienLuotGuiThanhToan(QWidget):
 
         dang_gui = sum(1 for d in self.du_lieu if d.get("TrangThai") == "DangGui")
         da_ra = sum(1 for d in self.du_lieu if d.get("TrangThai") == "DaRa")
-        da_thu = sum(1 for d in self.du_lieu if d.get("MaPhieu"))
+        da_thu = sum(1 for d in self.du_lieu if d.get("TrangThai") == "DaRa" and d.get("SoTien") is not None)
         tong_tien = sum((Decimal(str(d.get("SoTien") or 0)) for d in self.du_lieu), Decimal("0"))
         self.nhan_thong_ke.setText(
             f"Đang hiển thị {len(self.du_lieu)} lượt   |   "
             f"Đang gửi: {dang_gui}   |   Đã ra: {da_ra}   |   "
-            f"Có phiếu: {da_thu}   |   Tổng đã thu: {hien_tien(tong_tien)}"
+            f"Đã thu: {da_thu}   |   Tổng đã thu: {hien_tien(tong_tien)}"
         )
         self.nhan_gioi_han.setText(
             f"Chỉ hiển thị tối đa {self.dich_vu.GIOI_HAN} lượt mới nhất theo bộ lọc. "
@@ -301,7 +295,7 @@ class GiaoDienLuotGuiThanhToan(QWidget):
             with open(duong_dan, "w", encoding="utf-8-sig", newline="") as tep:
                 writer = csv.writer(tep)
                 writer.writerow(["Mã lượt", "Biển số vào", "Loại xe", "Chỗ đậu", "Khu vực",
-                                 "Giờ vào", "Giờ ra", "Trạng thái", "Mã phiếu", "Phí mất thẻ", "Số tiền"])
+                                 "Giờ vào", "Giờ ra", "Trạng thái", "Phí mất thẻ", "Số tiền"])
                 for d in self.du_lieu:
                     def an_toan(v):
                         s = str(v) if v is not None else ""
@@ -310,7 +304,7 @@ class GiaoDienLuotGuiThanhToan(QWidget):
                                      an_toan(d.get("TenLoai") or d.get("MaLoai")), an_toan(d.get("MaCho")),
                                      an_toan(d.get("TenKhu")), hien_ngay(d.get("GioVao")),
                                      hien_ngay(d.get("GioRa")), an_toan(d.get("TrangThai")),
-                                     an_toan(d.get("MaPhieu")), d.get("PhiMatThe") or 0,
+                                     d.get("PhiMatThe") or 0,
                                      d.get("SoTien") or 0])
             QMessageBox.information(self, "Đã xuất", f"Đã lưu danh sách đang hiển thị vào:\n{duong_dan}")
         except OSError as loi:

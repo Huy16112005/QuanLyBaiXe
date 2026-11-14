@@ -346,7 +346,6 @@ class CheckoutService:
                 "So tien da thu khong hop le."
             )
 
-        ma_phieu = "PT" + uuid4().hex[:18].upper()
 
         # Toan bo thao tac trong mot giao dich
         with SessionLocal.begin() as session:
@@ -408,58 +407,30 @@ class CheckoutService:
                     "Vui long kiem tra va xac nhan lai."
                 )
 
-            # Ket thuc luot gui
+            # Ket thuc luot gui va ghi nhan thanh toan trong mot bang.
+            # GioRa chi duoc ghi khi nhan vien xac nhan da nhan tien.
             session.execute(
                 text("""
                     UPDATE "LUOT_GUI"
-                    SET
-                        "GioRa" = :gio_ra,
+                    SET "GioRa" = :gio_ra,
+                        "BienSoNhanDienRa" = :bien_so_ai,
+                        "BienSoRa" = :bien_so_ra,
+                        "AnhRa" = :anh_ra,
+                        "KetQuaDoiChieu" = 'TrungKhop',
+                        "SoTien" = :so_tien,
+                        "MaNVThu" = :ma_nv_thu,
                         "TrangThai" = 'DaRa'
                     WHERE "MaLuot" = :ma_luot
+                      AND "TrangThai" = 'DangGui'
                 """),
                 {
-                    "gio_ra": gio_ra,
-                    "ma_luot": luot_gui["MaLuot"],
-                }
-            )
-
-            # Tao phieu thanh toan
-            session.execute(
-                text("""
-                    INSERT INTO "PHIEU_THANH_TOAN" (
-                        "MaPhieu",
-                        "MaLuot",
-                        "MaNVThu",
-                        "GioRa",
-                        "BienSoNhanDienRa",
-                        "BienSoRa",
-                        "AnhRa",
-                        "KetQuaDoiChieu",
-                        "PhiMatThe",
-                        "SoTien"
-                    )
-                    VALUES (
-                        :ma_phieu,
-                        :ma_luot,
-                        :ma_nv_thu,
-                        :gio_ra,
-                        :bien_so_ai,
-                        :bien_so_ra,
-                        :anh_ra,
-                        'TrungKhop',
-                        0,
-                        :so_tien
-                    )
-                """),
-                {
-                    "ma_phieu": ma_phieu,
-                    "ma_luot": luot_gui["MaLuot"],
-                    "ma_nv_thu": tai_khoan["MaNV"],
                     "gio_ra": gio_ra,
                     "bien_so_ai": bien_so_nhan_dien_ra,
                     "bien_so_ra": bien_so_ra,
                     "anh_ra": anh_ra,
                     "so_tien": so_tien,
+                    "ma_nv_thu": tai_khoan["MaNV"],
+                    "ma_luot": luot_gui["MaLuot"],
                 }
             )
 
@@ -484,7 +455,6 @@ class CheckoutService:
             )
 
         return {
-            "MaPhieu": ma_phieu,
             "MaLuot": luot_gui["MaLuot"],
             "MaThe": luot_gui["MaThe"],
             "MaCho": luot_gui["MaCho"],
@@ -763,7 +733,6 @@ class CheckoutService:
             )
 
         ma_bbmt = "BBMT" + uuid4().hex[:16].upper()
-        ma_phieu = "PT" + uuid4().hex[:18].upper()
 
         with SessionLocal.begin() as session:
             tai_khoan = self.kiem_tra_tai_khoan(
@@ -844,7 +813,9 @@ class CheckoutService:
                     "Vui long kiem tra lai."
                 )
 
-            # 1. Lap bien ban mat the
+            # 1. Lap bien ban mat the theo CDM moi.
+            # Thong tin khach/giay to nam trong ban in da ky,
+            # khong luu vao cac cot legacy cua BIEN_BAN_MAT_THE.
             session.execute(
                 text("""
                     INSERT INTO "BIEN_BAN_MAT_THE" (
@@ -852,21 +823,17 @@ class CheckoutService:
                         "MaLuot",
                         "MaNVLap",
                         "NgayLap",
-                        "HoTenKhach",
-                        "SoCCCD",
-                        "SoGiayDangKyXe",
-                        "GhiChu",
+                        "ThoiGianLap",
+                        "PhiMatThe",
                         "DuongDanTep"
                     )
                     VALUES (
                         :ma_bbmt,
                         :ma_luot,
                         :ma_nv,
-                        CURRENT_DATE,
-                        :ho_ten,
-                        :cccd,
-                        :giay_dang_ky,
-                        :ghi_chu,
+                        :ngay_lap,
+                        :thoi_gian_lap,
+                        :phi_mat_the,
                         :duong_dan_tep
                     )
                 """),
@@ -874,64 +841,34 @@ class CheckoutService:
                     "ma_bbmt": ma_bbmt,
                     "ma_luot": xe["MaLuot"],
                     "ma_nv": tai_khoan["MaNV"],
-                    "ho_ten": ho_ten_khach,
-                    "cccd": so_cccd,
-                    "giay_dang_ky": so_giay_dang_ky_xe,
-                    "ghi_chu": ghi_chu,
+                    "ngay_lap": gio_ra.date(),
+                    "thoi_gian_lap": gio_ra,
+                    "phi_mat_the": phi_mat_the,
                     "duong_dan_tep": duong_dan_tep,
                 }
             )
 
-            # 2. Hoan tat luot gui
+            # 2. Hoan tat luot gui, luu thong tin xe ra va tong tien.
             session.execute(
                 text("""
                     UPDATE "LUOT_GUI"
                     SET "GioRa" = :gio_ra,
+                        "BienSoNhanDienRa" = NULL,
+                        "BienSoRa" = :bien_so_ra,
+                        "AnhRa" = NULL,
+                        "KetQuaDoiChieu" = 'TrungKhop',
+                        "SoTien" = :tong_tien,
+                        "MaNVThu" = :ma_nv,
                         "TrangThai" = 'DaRa'
                     WHERE "MaLuot" = :ma_luot
+                      AND "TrangThai" = 'DangGui'
                 """),
                 {
-                    "gio_ra": gio_ra,
-                    "ma_luot": xe["MaLuot"],
-                }
-            )
-
-            # 3. Lap phieu thanh toan
-            session.execute(
-                text("""
-                    INSERT INTO "PHIEU_THANH_TOAN" (
-                        "MaPhieu",
-                        "MaLuot",
-                        "MaNVThu",
-                        "GioRa",
-                        "BienSoNhanDienRa",
-                        "BienSoRa",
-                        "AnhRa",
-                        "KetQuaDoiChieu",
-                        "PhiMatThe",
-                        "SoTien"
-                    )
-                    VALUES (
-                        :ma_phieu,
-                        :ma_luot,
-                        :ma_nv,
-                        :gio_ra,
-                        NULL,
-                        :bien_so_ra,
-                        NULL,
-                        'TrungKhop',
-                        :phi_mat_the,
-                        :tong_tien
-                    )
-                """),
-                {
-                    "ma_phieu": ma_phieu,
-                    "ma_luot": xe["MaLuot"],
-                    "ma_nv": tai_khoan["MaNV"],
                     "gio_ra": gio_ra,
                     "bien_so_ra": bien_so_ra,
-                    "phi_mat_the": phi_mat_the,
                     "tong_tien": tong_tien,
+                    "ma_nv": tai_khoan["MaNV"],
+                    "ma_luot": xe["MaLuot"],
                 }
             )
 
@@ -957,7 +894,6 @@ class CheckoutService:
 
         return {
             "MaBBMT": ma_bbmt,
-            "MaPhieu": ma_phieu,
             "MaLuot": xe["MaLuot"],
             "MaThe": xe["MaThe"],
             "PhiGuiXe": phi_gui,

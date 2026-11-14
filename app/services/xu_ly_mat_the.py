@@ -463,10 +463,6 @@ class MatTheService:
                         "MaNVLap",
                         "NgayLap",
                         "ThoiGianLap",
-                        "HoTenKhach",
-                        "SoCCCD",
-                        "SoGiayDangKyXe",
-                        "GhiChu",
                         "PhiMatThe",
                         "DuongDanTep"
                     )
@@ -477,10 +473,6 @@ class MatTheService:
                         :ma_nv,
                         :ngay_lap,
                         :thoi_gian,
-                        NULL,
-                        NULL,
-                        NULL,
-                        NULL,
                         :phi,
                         :duong_dan
                     )
@@ -558,6 +550,70 @@ class MatTheService:
             """)).mappings().all()
 
             return [dict(x) for x in ket_qua]
+
+    def lich_su_phan_trang(
+        self, nguoi_dung, tu_khoa="", tu_ngay=None, den_ngay=None,
+        trang=1, moi_trang=20,
+    ):
+        """Lọc hồ sơ mất thẻ ở PostgreSQL và tải đúng trang được yêu cầu."""
+        tu_khoa = str(tu_khoa or "").strip().upper()[:60]
+        bien_so = self._chuan_hoa_bien_so(tu_khoa)
+        trang = max(1, int(trang))
+        moi_trang = max(1, min(100, int(moi_trang)))
+        tham_so = {
+            "tu_khoa": tu_khoa,
+            "bien_so": bien_so,
+            "tu_ngay": tu_ngay,
+            "den_ngay": den_ngay,
+        }
+        dieu_kien = """
+            FROM "BIEN_BAN_MAT_THE" bb
+            JOIN "LUOT_GUI" lg
+              ON lg."MaLuot" = bb."MaLuot"
+            JOIN "NHAN_VIEN" nv
+              ON nv."MaNV" = bb."MaNVLap"
+            WHERE (
+                :tu_khoa = ''
+                OR UPPER(bb."MaBBMT") LIKE '%' || :tu_khoa || '%'
+                OR UPPER(lg."BienSoVao") LIKE '%' || :tu_khoa || '%'
+                OR (
+                    :bien_so <> ''
+                    AND UPPER(REGEXP_REPLACE(
+                        COALESCE(lg."BienSoVao", ''),
+                        '[^A-Za-z0-9]', '', 'g'
+                    )) LIKE '%' || :bien_so || '%'
+                )
+            )
+            AND (
+                CAST(:tu_ngay AS date) IS NULL
+                OR bb."NgayLap" >= CAST(:tu_ngay AS date)
+            )
+            AND (
+                CAST(:den_ngay AS date) IS NULL
+                OR bb."NgayLap" <= CAST(:den_ngay AS date)
+            )
+        """
+        with SessionLocal() as session:
+            self._kiem_tra_quan_ly(session, nguoi_dung)
+            tong = session.execute(
+                text("SELECT COUNT(*) " + dieu_kien), tham_so
+            ).scalar_one()
+            tham_so.update({
+                "gioi_han": moi_trang,
+                "bo_qua": (trang - 1) * moi_trang,
+            })
+            rows = session.execute(text("""
+                SELECT bb."MaBBMT", bb."MaLuot",
+                       lg."BienSoVao", bb."ThoiGianLap",
+                       bb."NgayLap", nv."HoTen",
+                       bb."PhiMatThe", bb."DuongDanTep"
+            """ + dieu_kien + """
+                ORDER BY bb."NgayLap" DESC,
+                         bb."ThoiGianLap" DESC NULLS LAST,
+                         bb."MaBBMT" DESC
+                LIMIT :gioi_han OFFSET :bo_qua
+            """), tham_so).mappings().all()
+        return [dict(row) for row in rows], tong
 
     # ============================================
     # MỞ BIÊN BẢN ĐÃ LƯU

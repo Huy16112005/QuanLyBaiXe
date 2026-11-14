@@ -81,13 +81,21 @@ class QuanLyCaLamService:
 
             ca = session.execute(text("""
                 SELECT
-                    "MaCa",
-                    "TenCa",
-                    "GioBatDau",
-                    "GioKetThuc",
-                    "DonGiaCa"
-                FROM "CA_LAM"
-                ORDER BY "GioBatDau"
+                    ca."MaCa",
+                    ca."TenCa",
+                    ca."GioBatDau",
+                    ca."GioKetThuc",
+                    dgc."DonGiaCa"
+                FROM "CA_LAM" ca
+                LEFT JOIN LATERAL (
+                    SELECT "DonGiaCa"
+                    FROM "DON_GIA_CA"
+                    WHERE "MaCa" = ca."MaCa"
+                      AND "NgayApDungDGC" <= CURRENT_DATE
+                    ORDER BY "NgayApDungDGC" DESC
+                    LIMIT 1
+                ) dgc ON TRUE
+                ORDER BY ca."GioBatDau"
             """)).mappings().all()
 
             vi_tri = session.execute(text("""
@@ -353,10 +361,15 @@ class QuanLyCaLamService:
     ):
         return bool(session.execute(text("""
             SELECT 1
-            FROM "CHAM_CONG"
+            FROM "PHAN_CONG"
             WHERE "MaNV" = :nv
               AND "MaCa" = :ca
               AND "Ngay" = :ngay
+              AND (
+                  "GioDangNhap" IS NOT NULL
+                  OR "GioDangXuat" IS NOT NULL
+                  OR "DuCa" = TRUE
+              )
         """), {
             "nv": ma_nv,
             "ca": ma_ca,
