@@ -18,7 +18,6 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
-    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QTableWidget,
@@ -277,23 +276,6 @@ class GiaoDienXuLySuCo(QWidget):
             self.xac_nhan_kiem_tra
         )
 
-        nhan_noi_dung = QLabel(
-            "Nội dung sự cố (tóm tắt) *"
-        )
-        nhan_noi_dung.setStyleSheet(
-            "font-weight: 600;"
-            "color: #334C61;"
-        )
-        form.addWidget(nhan_noi_dung)
-
-        self.o_noi_dung = QPlainTextEdit()
-        self.o_noi_dung.setPlaceholderText(
-            "Ví dụ: Khách báo trầy phần ốp phải; "
-            "đã kiểm tra và giải quyết theo biên bản giấy."
-        )
-        self.o_noi_dung.setMaximumHeight(90)
-        form.addWidget(self.o_noi_dung)
-
         # ===== TẢI BIÊN BẢN ĐÃ KÝ =====
         nhan_tep = QLabel(
             "Biên bản đã ký (PDF / JPG / PNG) *"
@@ -430,13 +412,12 @@ class GiaoDienXuLySuCo(QWidget):
 
         self.bang_su_co = tao_bang(
             [
-                "Mã sự cố",
+                "Mã biên bản",
                 "Biển số",
                 "Ngày lập",
-                "Người xử lý",
-                "Trạng thái",
+                "Người lập",
                 "Bồi thường",
-                "Biên bản",
+                "Tệp biên bản",
             ],
             190,
         )
@@ -452,7 +433,6 @@ class GiaoDienXuLySuCo(QWidget):
         self.cap_nhat_nut_mo_bien_ban()
 
     def _lam_moi_form(self):
-        self.o_noi_dung.clear()
         self.tep_bien_ban = None
         self.o_ten_tep.clear()
         self.o_tien.setText("0")
@@ -524,14 +504,7 @@ class GiaoDienXuLySuCo(QWidget):
                     )
 
                 if luot["MaBB"]:
-                    ho_so = "Đã có biên bản"
-                elif (
-                    luot["TrangThaiSuCo"]
-                    == "DaGiaiQuyet"
-                ):
-                    ho_so = "Đã giải quyết"
-                elif luot["MaSuCo"]:
-                    ho_so = "Đang xử lý"
+                    ho_so = f'{luot["SoHoSo"]} biên bản'
                 else:
                     ho_so = "Chưa có"
 
@@ -604,17 +577,6 @@ class GiaoDienXuLySuCo(QWidget):
             )
             return
 
-        if (
-            luot["MaBB"]
-            or luot["TrangThaiSuCo"]
-                == "DaGiaiQuyet"
-        ):
-            self.nhan_luot.setText(
-                f'Lượt {luot["MaLuot"]} '
-                "đã có sự cố được giải quyết. "
-            )
-            return
-
         self.ma_luot_chon = luot["MaLuot"]
         self.khung.setEnabled(True)
 
@@ -684,7 +646,7 @@ class GiaoDienXuLySuCo(QWidget):
             (
                 f"Lưu biên bản cho lượt "
                 f"{self.ma_luot_chon} "
-                "và đánh dấu Đã giải quyết?\n"
+                "theo CDM mới?\n"
                 + thong_tin_tien
             ),
             (
@@ -707,7 +669,6 @@ class GiaoDienXuLySuCo(QWidget):
                 self.service.luu_bien_ban_hoan_tat(
                     nguoi_dung=self.nguoi_dung,
                     ma_luot=self.ma_luot_chon,
-                    noi_dung=self.o_noi_dung.toPlainText(),
                     tep_bien_ban=self.tep_bien_ban,
                     da_kiem_tra=(
                         self.xac_nhan_kiem_tra.isChecked()
@@ -731,9 +692,7 @@ class GiaoDienXuLySuCo(QWidget):
                 self,
                 "Đã lưu thành công",
                 (
-                    f'Đã hoàn tất sự cố '
-                    f'{ket_qua["MaSuCo"]}.\n'
-                    f'Biên bản: '
+                    f'Đã lưu biên bản: '
                     f'{ket_qua["MaBB"]}.\n'
                     f'Bồi thường đã chi: '
                     f'{dinh_dang_tien(ket_qua["SoTien"])}.'
@@ -765,27 +724,13 @@ class GiaoDienXuLySuCo(QWidget):
             for i, su_co in enumerate(
                 self.cac_su_co
             ):
-                trang_thai = {
-                    "DaGiaiQuyet": "Đã giải quyết",
-                    "DangXuLy": "Đang xử lý",
-                    "MoiTiepNhan": "Mới tiếp nhận",
-                }.get(
-                    su_co["TrangThai"],
-                    su_co["TrangThai"],
-                )
-
                 gia_tri = [
-                    su_co["MaSuCo"],
+                    su_co["MaBB"],
                     su_co["BienSoVao"],
-                    hien_ngay(
-                        su_co["NgayLap"]
-                        or su_co["NgayBao"],
-                        False,
-                    ),
-                    su_co["NguoiXuLy"] or "—",
-                    trang_thai,
+                    hien_ngay(su_co["NgayLap"], False),
+                    su_co["NguoiLap"] or "—",
                     dinh_dang_tien(
-                        su_co["TienBoiThuong"]
+                        su_co["SoTienBoiThuong"]
                     ),
                     (
                         "Có tệp"
@@ -806,7 +751,7 @@ class GiaoDienXuLySuCo(QWidget):
 
                     if j == 0:
                         item.setToolTip(
-                            su_co["NoiDung"] or ""
+                            str(su_co["MaLuot"])
                         )
 
                     self.bang_su_co.setItem(
