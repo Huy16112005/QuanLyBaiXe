@@ -463,10 +463,6 @@ class MatTheService:
                         "MaNVLap",
                         "NgayLap",
                         "ThoiGianLap",
-                        "HoTenKhach",
-                        "SoCCCD",
-                        "SoGiayDangKyXe",
-                        "GhiChu",
                         "PhiMatThe",
                         "DuongDanTep"
                     )
@@ -477,10 +473,6 @@ class MatTheService:
                         :ma_nv,
                         :ngay_lap,
                         :thoi_gian,
-                        NULL,
-                        NULL,
-                        NULL,
-                        NULL,
                         :phi,
                         :duong_dan
                     )
