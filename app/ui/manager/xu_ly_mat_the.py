@@ -820,7 +820,11 @@ class GiaoDienXuLyMatThe(QWidget):
         self.chon_khoang_ngay.blockSignals(True)
         self.chon_khoang_ngay.setCurrentIndex(0)
         self.chon_khoang_ngay.blockSignals(False)
-        self.doi_khoang_ngay()
+        for widget in (
+            self.nhan_tu_ngay, self.o_tu_ngay,
+            self.nhan_den_ngay, self.o_den_ngay
+        ):
+            widget.setVisible(False)
         self.trang_ho_so = 1
 
         self.bang_luot.setRowCount(0)
