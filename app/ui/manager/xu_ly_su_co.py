@@ -12,6 +12,8 @@ from PyQt6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
     QComboBox,
+    QListView,
+    QStyleFactory,
     QDateEdit,
     QFrame,
     QGroupBox,
@@ -375,6 +377,65 @@ class GiaoDienXuLySuCo(QWidget):
         hang_loc.addWidget(self.o_tim_ho_so, 1)
 
         self.chon_khoang_ngay = QComboBox()
+        self.chon_khoang_ngay.setObjectName("boLocHoSo")
+        self.chon_khoang_ngay.setMinimumWidth(175)
+        self.chon_khoang_ngay.setMinimumHeight(38)
+        self.chon_khoang_ngay.setMaxVisibleItems(3)
+        # Dùng popup Qt thay cho menu native macOS.
+        self.chon_khoang_ngay.setStyle(QStyleFactory.create("Fusion"))
+        danh_sach_khoang = QListView(self.chon_khoang_ngay)
+        danh_sach_khoang.setStyle(QStyleFactory.create("Fusion"))
+        danh_sach_khoang.setSpacing(2)
+        danh_sach_khoang.setMinimumWidth(190)
+        self.chon_khoang_ngay.setView(danh_sach_khoang)
+        self.chon_khoang_ngay.setStyleSheet("""
+            QComboBox#boLocHoSo {
+                background: white;
+                color: #264357;
+                border: 1px solid #BED9E1;
+                border-radius: 8px;
+                padding: 7px 32px 7px 12px;
+            }
+            QComboBox#boLocHoSo:hover, QComboBox#boLocHoSo:focus {
+                border-color: #009DA8;
+            }
+            QComboBox#boLocHoSo::drop-down {
+                subcontrol-origin: padding;
+                subcontrol-position: top right;
+                width: 30px;
+                border: none;
+            }
+            QComboBox#boLocHoSo QAbstractItemView {
+                background: white;
+                color: #264357;
+                border: 1px solid #BED9E1;
+                border-radius: 8px;
+                selection-background-color: #DDF5F6;
+                selection-color: #007C87;
+                outline: none;
+            }
+        """)
+        danh_sach_khoang.setStyleSheet("""
+            QListView {
+                background: white;
+                color: #264357;
+                border: 1px solid #BED9E1;
+                border-radius: 8px;
+                padding: 4px;
+                outline: none;
+            }
+            QListView::item {
+                padding: 7px 10px;
+                border-radius: 5px;
+            }
+            QListView::item:selected {
+                background: #DDF5F6;
+                color: #007C87;
+            }
+            QListView::item:hover {
+                background: #EDF9FA;
+            }
+        """)
         for nhan, gia_tri in [
             ("Tất cả", "all"),
             ("Tháng này", "month"),
