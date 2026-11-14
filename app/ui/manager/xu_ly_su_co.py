@@ -3,7 +3,7 @@
 
 from pathlib import Path
 
-from PyQt6.QtCore import Qt, QRegularExpression, QUrl
+from PyQt6.QtCore import Qt, QRegularExpression, QUrl, QDate
 from PyQt6.QtGui import (
     QDesktopServices,
     QRegularExpressionValidator,
@@ -11,6 +11,8 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
+    QComboBox,
+    QDateEdit,
     QFrame,
     QGroupBox,
     QHBoxLayout,
@@ -124,26 +126,6 @@ def tao_bang(tieu_de, cao=165):
             | Qt.AlignmentFlag.AlignVCenter
         )
 
-    bang.setStyleSheet("""
-        QTableWidget {
-            background: white;
-            border: 1px solid #D7E4EF;
-            border-radius: 8px;
-            color: #233247;
-            alternate-background-color: #F5F9FC;
-            selection-background-color: #D4F0F2;
-            selection-color: #20354A;
-        }
-
-        QHeaderView::section {
-            background: #E9F1F7;
-            color: #4C647A;
-            padding: 9px 3px;
-            border: none;
-            font-weight: 700;
-        }
-    """)
-
     return bang
 
 
@@ -159,11 +141,56 @@ class GiaoDienXuLySuCo(QWidget):
         self.ma_luot_chon = None
         self.ban_in = None
         self.tep_bien_ban_chon = None
+        self.trang_ho_so = 1
+        self.tong_ho_so = 0
+        self.so_ho_so_moi_trang = 20
 
         self.tao_giao_dien()
         self.tai_danh_sach_su_co()
 
     def tao_giao_dien(self):
+        self.setObjectName("xuLySuCo")
+        self.setStyleSheet("""
+            QWidget#xuLySuCo { background: transparent; color: #20364B; }
+            QLabel { color: #28465E; background: transparent; }
+            QLineEdit, QComboBox, QDateEdit {
+                background: white; border: 1px solid #CBDDE8;
+                border-radius: 7px; padding: 7px 10px;
+                min-height: 22px;
+            }
+            QLineEdit:focus, QComboBox:focus, QDateEdit:focus {
+                border: 1px solid #009DA8;
+            }
+            QPushButton {
+                background: #F3FAFB; color: #167986;
+                border: 1px solid #9DDCE1; border-radius: 8px;
+                padding: 7px 14px; font-weight: 650;
+            }
+            QPushButton:hover { background: #E0F5F6; }
+            QPushButton:disabled {
+                background: #EBF0F2; color: #9BAAB2;
+                border-color: #E0E7EB;
+            }
+            QGroupBox {
+                border: 1px solid #B7E4E7; border-radius: 10px;
+                margin-top: 12px; padding: 12px 12px 10px;
+                font-weight: 700; color: #29485E;
+            }
+            QGroupBox::title {
+                subcontrol-origin: margin; subcontrol-position: top left;
+                left: 14px; padding: 0 8px;
+            }
+            QTableWidget {
+                background: white; alternate-background-color: #F7FCFD;
+                border: 1px solid #D5E5ED; border-radius: 7px;
+                selection-background-color: #D7F2F3; selection-color: #20364B;
+            }
+            QHeaderView::section {
+                background: #E5F1F8; border: none;
+                padding: 8px 3px; font-weight: 700; color: #385A74;
+            }
+        """)
+
         ngoai = QVBoxLayout(self)
         ngoai.setContentsMargins(0, 0, 0, 0)
 
@@ -178,17 +205,15 @@ class GiaoDienXuLySuCo(QWidget):
         cuon.setWidget(noi_dung)
 
         cot_chinh = QVBoxLayout(noi_dung)
-        cot_chinh.setContentsMargins(
-            14, 12, 16, 15
-        )
-        cot_chinh.setSpacing(13)
+        cot_chinh.setContentsMargins(0, 0, 0, 0)
+        cot_chinh.setSpacing(14)
 
         # ===== TIÊU ĐỀ =====
         tieu_de = QLabel("XỬ LÝ SỰ CỐ")
         tieu_de.setStyleSheet(
-            "font-size: 22px;"
+            "font-size: 21px;"
             "font-weight: 750;"
-            "color: #233247;"
+            "color: #20364B;"
         )
         cot_chinh.addWidget(tieu_de)
 
@@ -226,7 +251,7 @@ class GiaoDienXuLySuCo(QWidget):
                 "Trạng thái",
                 "Hồ sơ sự cố",
             ],
-            150,
+            170,
         )
 
         self.bang_luot.itemSelectionChanged.connect(
@@ -248,27 +273,11 @@ class GiaoDienXuLySuCo(QWidget):
         self.khung = QGroupBox(
             "BIÊN BẢN XỬ LÝ SỰ CỐ"
         )
-        self.khung.setStyleSheet("""
-            QGroupBox {
-                border: 1px solid #CDE6E8;
-                border-radius: 9px;
-                margin-top: 13px;
-                padding: 10px;
-                color: #233247;
-                font-weight: 700;
-            }
-
-            QGroupBox::title {
-                subcontrol-origin: margin;
-                left: 12px;
-                padding: 0 6px;
-            }
-        """)
         cot_chinh.addWidget(self.khung)
 
         form = QVBoxLayout(self.khung)
         form.setContentsMargins(12, 18, 12, 12)
-        form.setSpacing(10)
+        form.setSpacing(11)
 
         huong_dan = QLabel(
             "In biên bản → hai bên ghi nội dung và ký → "
@@ -318,12 +327,12 @@ class GiaoDienXuLySuCo(QWidget):
         form.addLayout(hang_tai)
 
         hang_hoan_tat = QHBoxLayout()
-        hang_hoan_tat.addStretch()
         self.nut_hoan_tat = QPushButton("Hoàn tất xử lý")
         self.nut_hoan_tat.setStyleSheet(NUT_CHINH)
         self.nut_hoan_tat.setEnabled(False)
         self.nut_hoan_tat.clicked.connect(self.hoan_tat_xu_ly)
         hang_hoan_tat.addWidget(self.nut_hoan_tat)
+        hang_hoan_tat.addStretch()
         form.addLayout(hang_hoan_tat)
 
         self.khung.setEnabled(False)
@@ -360,7 +369,6 @@ class GiaoDienXuLySuCo(QWidget):
                 "Ngày lập",
                 "Người lập",
                 "Bồi thường",
-                "Tệp biên bản",
             ],
             190,
         )
