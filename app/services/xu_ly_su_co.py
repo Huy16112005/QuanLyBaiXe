@@ -90,12 +90,6 @@ class XuLySuCoService:
                 + ", ".join(thieu)
                 + ". Hay kiem tra tren quan_ly_bai_xe_test truoc."
             )
-        if can_ghi and cot.get("MaSuCo") == "NO":
-            raise LoiXuLySuCo(
-                'BIEN_BAN_SU_CO."MaSuCo" van bat buoc theo CDM cu. '
-                "Can di chuyen rang buoc sau khi kiem tra du lieu cu; "
-                "khong tu dong sua CSDL."
-            )
 
     @staticmethod
     def _kiem_tra_tep(duong_dan):
