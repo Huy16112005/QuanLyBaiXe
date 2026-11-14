@@ -206,34 +206,73 @@ class XuLySuCoService:
             """)).mappings().all()
             return [dict(row) for row in rows]
 
-    def luu_bien_ban_hoan_tat(
-        self, nguoi_dung, ma_luot, tep_bien_ban,
-        da_kiem_tra, da_ky, so_tien_boi_thuong=0,
-        da_chi_tien=False,
-    ):
-        """Luu biên ban da ky va so tien trong BIEN_BAN_SU_CO.
-
-        Khong ghi vao SU_CO hay PHIEU_CHI cu.
-        """
+    def tao_ban_in(self, nguoi_dung, ma_luot, so_tien_boi_thuong=0):
+        """Tao du lieu PDF ma chua ghi bien ban xuong CSDL."""
         ma_luot = str(ma_luot or "").strip()
-        if not ma_luot:
-            raise LoiXuLySuCo("Vui long chon mot luot gui.")
-        if not da_kiem_tra:
-            raise LoiXuLySuCo("Quan ly can xac nhan da kiem tra xe.")
-        if not da_ky:
-            raise LoiXuLySuCo("Bien ban can co chu ky cua hai ben.")
         chuoi_tien = str(so_tien_boi_thuong or "0").strip()
         if not re.fullmatch(r"\d{1,12}", chuoi_tien):
             raise LoiXuLySuCo(
                 "Tien boi thuong phai la so nguyen khong am."
             )
         so_tien = int(chuoi_tien)
-        if so_tien > 0 and not da_chi_tien:
+        with SessionLocal() as session:
+            ma_nv = self._kiem_tra_quyen(session, nguoi_dung)
+            self._kiem_tra_cau_truc(session, can_ghi=True)
+            nhan_vien = session.execute(text("""
+                SELECT "HoTen" FROM public."NHAN_VIEN"
+                WHERE "MaNV" = :ma_nv
+            """), {"ma_nv": ma_nv}).scalar_one()
+            luot = session.execute(text("""
+                SELECT lg."MaLuot", lg."BienSoVao",
+                       lg."GioVao", lg."GioRa",
+                       lg."TrangThai", lx."TenLoai"
+                FROM public."LUOT_GUI" lg
+                JOIN public."LOAI_XE" lx
+                  ON lx."MaLoai" = lg."MaLoai"
+                WHERE lg."MaLuot" = :ma_luot
+            """), {"ma_luot": ma_luot}).mappings().first()
+            if not luot:
+                raise LoiXuLySuCo("Khong tim thay luot gui xe.")
+            if luot["TrangThai"] != "DangGui" or luot["GioRa"] is not None:
+                raise LoiXuLySuCo("Xe da ra, khong the lap bien ban moi.")
+            thoi_gian = session.execute(
+                text("SELECT LOCALTIMESTAMP")
+            ).scalar_one()
+            return {
+                "MaBB": "BB" + uuid4().hex[:18].upper(),
+                "MaLuot": ma_luot,
+                "MaNVLap": ma_nv,
+                "HoTenNhanVien": nhan_vien,
+                "ThoiGianLap": thoi_gian,
+                "BienSoVao": luot["BienSoVao"],
+                "TenLoai": luot["TenLoai"],
+                "GioVao": luot["GioVao"],
+                "SoTienBoiThuong": so_tien,
+            }
+
+    def luu_bien_ban_hoan_tat(self, nguoi_dung, ban_in, tep_bien_ban):
+        """Luu ban scan da ky dung ma biên ban tren ban in."""
+        if not isinstance(ban_in, dict) or not ban_in.get("MaBB"):
+            raise LoiXuLySuCo("Hay in bien ban truoc khi tai ban da ky.")
+        ma_bb = str(ban_in["MaBB"])
+        ma_luot = str(ban_in.get("MaLuot") or "").strip()
+        ma_nv_in = ban_in.get("MaNVLap")
+        if not re.fullmatch(r"BB[A-F0-9]{18}", ma_bb):
+            raise LoiXuLySuCo("Ma bien ban tren ban in khong hop le.")
+        so_tien_in = ban_in.get("SoTienBoiThuong")
+        if not isinstance(so_tien_in, int) or not 0 <= so_tien_in < 10**12:
+            raise LoiXuLySuCo("So tien tren ban in khong hop le.")
+        if not ma_luot or not ma_nv_in:
+            raise LoiXuLySuCo("Thong tin ban in khong day du.")
+
+        tep_nguon = self._kiem_tra_tep(tep_bien_ban).resolve()
+        thu_muc_ban_in = (
+            GOC_DU_AN / "data" / "bien_ban_su_co_ban_in"
+        ).resolve()
+        if tep_nguon.is_relative_to(thu_muc_ban_in):
             raise LoiXuLySuCo(
-                "Can xac nhan da giao tien va khach da nhan du."
+                "Day la ban PDF chua ky. Hay tai ban scan da co chu ky."
             )
-        tep_nguon = self._kiem_tra_tep(tep_bien_ban)
-        ma_bb = "BB" + uuid4().hex[:18].upper()
         ten_tep = ma_bb + tep_nguon.suffix.lower()
         tep_da_luu = THU_MUC_BIEN_BAN / ten_tep
         duong_dan_tuong_doi = str(
@@ -243,9 +282,12 @@ class XuLySuCoService:
 
         try:
             with SessionLocal.begin() as session:
-                self._kiem_tra_quyen(session, nguoi_dung)
+                ma_nv = self._kiem_tra_quyen(session, nguoi_dung)
                 self._kiem_tra_cau_truc(session, can_ghi=True)
-
+                if ma_nv != ma_nv_in:
+                    raise LoiXuLySuCo(
+                        "Ban in duoc tao boi tai khoan quan ly khac."
+                    )
                 ten_db = session.execute(
                     text("SELECT current_database()")
                 ).scalar_one()
@@ -255,43 +297,53 @@ class XuLySuCoService:
                     )
 
                 luot = session.execute(text("""
-                    SELECT "MaLuot", "TrangThai", "GioRa"
+                    SELECT "MaLuot", "BienSoVao", "TrangThai", "GioRa"
                     FROM public."LUOT_GUI"
                     WHERE "MaLuot" = :ma_luot
                     FOR UPDATE
                 """), {"ma_luot": ma_luot}).mappings().first()
-                if not luot:
-                    raise LoiXuLySuCo("Luot gui khong ton tai.")
-                if luot["TrangThai"] != "DangGui" or luot["GioRa"] is not None:
+                if not luot or luot["TrangThai"] != "DangGui" or (
+                    luot["GioRa"] is not None
+                ):
                     raise LoiXuLySuCo(
-                        "Xe da ra khoi bai, khong lap bien ban moi."
+                        "Luot gui khong con hop le de lap bien ban."
+                    )
+                if luot["BienSoVao"] != ban_in.get("BienSoVao"):
+                    raise LoiXuLySuCo(
+                        "Bien so da thay doi; hay in lai bien ban."
                     )
 
-                THU_MUC_BIEN_BAN.mkdir(
-                    parents=True, exist_ok=True
-                )
+                # Mot ma bien ban khong duoc su dung lai.
+                da_ton_tai = session.execute(text("""
+                    SELECT 1 FROM public."BIEN_BAN_SU_CO"
+                    WHERE "MaBB" = :ma_bb
+                """), {"ma_bb": ma_bb}).first()
+                if da_ton_tai:
+                    raise LoiXuLySuCo(
+                        "Bien ban nay da luu, khong tai lai lan hai."
+                    )
+
+                THU_MUC_BIEN_BAN.mkdir(parents=True, exist_ok=True)
                 with (tep_nguon.open("rb") as nguon,
                       tep_da_luu.open("xb") as dich):
                     da_sao_chep = True
-                    shutil.copyfileobj(
-                        nguon, dich, length=1024 * 1024
-                    )
+                    shutil.copyfileobj(nguon, dich, length=1024 * 1024)
 
-                ma_nv = nguoi_dung["MaNV"]
                 session.execute(text("""
                     INSERT INTO public."BIEN_BAN_SU_CO"
                         ("MaBB", "MaLuot", "MaNVLap", "NgayLap",
                          "DuongDanTep", "SoTienBoiThuong")
                     VALUES (:ma_bb, :ma_luot, :ma_nv,
-                            CURRENT_DATE, :tep, :so_tien)
+                            :ngay, :tep, :so_tien)
                 """), {
                     "ma_bb": ma_bb,
                     "ma_luot": ma_luot,
                     "ma_nv": ma_nv,
+                    "ngay": ban_in["ThoiGianLap"].date(),
                     "tep": duong_dan_tuong_doi,
-                    "so_tien": so_tien,
+                    "so_tien": so_tien_in,
                 })
-            return {"MaBB": ma_bb, "SoTien": so_tien}
+            return {"MaBB": ma_bb, "SoTien": so_tien_in}
 
         except Exception as exc:
             if da_sao_chep:
@@ -300,13 +352,12 @@ class XuLySuCoService:
                 raise
             if isinstance(exc, IntegrityError):
                 raise LoiXuLySuCo(
-                    "CSDL tu choi luu: co the con rang buoc "
-                    "cu hoac du lieu khong hop le."
+                    "CSDL tu choi luu. Kiem tra rang buoc va du lieu cu."
                 ) from exc
             if isinstance(exc, SQLAlchemyError):
                 raise LoiXuLySuCo(
-                    "Loi PostgreSQL: "
-                    + str(getattr(exc, "orig", exc))
+                    "Loi PostgreSQL: " +
+                    str(getattr(exc, "orig", exc))
                 ) from exc
             raise LoiXuLySuCo(
                 "Khong the luu bien ban: " + str(exc)
