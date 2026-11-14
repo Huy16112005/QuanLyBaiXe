@@ -29,6 +29,7 @@ from PyQt6.QtWidgets import (
 from app.services.xu_ly_su_co import (
     XuLySuCoService,
     LoiXuLySuCo,
+    GOC_DU_AN,
 )
 from app.services.in_bien_ban_su_co import xuat_pdf_bien_ban_su_co
 
@@ -157,6 +158,7 @@ class GiaoDienXuLySuCo(QWidget):
         self.cac_su_co = []
         self.ma_luot_chon = None
         self.ban_in = None
+        self.tep_bien_ban_chon = None
 
         self.tao_giao_dien()
         self.tai_danh_sach_su_co()
@@ -269,8 +271,8 @@ class GiaoDienXuLySuCo(QWidget):
         form.setSpacing(10)
 
         huong_dan = QLabel(
-            "In biên bản → ghi nội dung sự cố, hai bên ký "
-            "→ tải ảnh/PDF đã ký để hoàn tất."
+            "In biên bản → hai bên ghi nội dung và ký → "
+            "chọn tệp biên bản đã ký → nhấn Hoàn tất xử lý."
         )
         huong_dan.setWordWrap(True)
         form.addWidget(huong_dan)
@@ -315,6 +317,15 @@ class GiaoDienXuLySuCo(QWidget):
         hang_tai.addWidget(self.nut_tai)
         form.addLayout(hang_tai)
 
+        hang_hoan_tat = QHBoxLayout()
+        hang_hoan_tat.addStretch()
+        self.nut_hoan_tat = QPushButton("Hoàn tất xử lý")
+        self.nut_hoan_tat.setStyleSheet(NUT_CHINH)
+        self.nut_hoan_tat.setEnabled(False)
+        self.nut_hoan_tat.clicked.connect(self.hoan_tat_xu_ly)
+        hang_hoan_tat.addWidget(self.nut_hoan_tat)
+        form.addLayout(hang_hoan_tat)
+
         self.khung.setEnabled(False)
 
         # ===== HỒ SƠ ĐÃ LƯU =====
@@ -330,15 +341,6 @@ class GiaoDienXuLySuCo(QWidget):
         )
         hang_ds.addWidget(ten_ds)
         hang_ds.addStretch()
-
-        self.nut_mo = QPushButton(
-            "Mở / In biên bản"
-        )
-        self.nut_mo.setStyleSheet(NUT_PHU)
-        self.nut_mo.clicked.connect(
-            self.mo_bien_ban
-        )
-        hang_ds.addWidget(self.nut_mo)
 
         nut_lam_moi = QPushButton(
             "Làm mới"
@@ -363,22 +365,20 @@ class GiaoDienXuLySuCo(QWidget):
             190,
         )
 
-        self.bang_su_co.itemSelectionChanged.connect(
-            self.cap_nhat_nut_mo_bien_ban
-        )
         self.bang_su_co.cellDoubleClicked.connect(
             lambda _hang, _cot: self.mo_bien_ban()
         )
 
         cot_chinh.addWidget(self.bang_su_co)
-        self.cap_nhat_nut_mo_bien_ban()
 
     def _lam_moi_form(self):
         self.ban_in = None
+        self.tep_bien_ban_chon = None
         self.o_tien.setText("0")
         self.nhan_ban_in.setText("Chưa tạo bản in.")
-        self.nhan_tep.setText("Chưa tải ảnh/PDF biên bản đã ký.")
+        self.nhan_tep.setText("Chưa chọn ảnh/PDF biên bản đã ký.")
         self.nut_tai.setEnabled(False)
+        self.nut_hoan_tat.setEnabled(False)
 
     def khi_doi_tien(self, *_):
         # Số tiền trên PDF phải trùng với số lưu vào CSDL.
@@ -388,6 +388,9 @@ class GiaoDienXuLySuCo(QWidget):
                 "Số tiền đã đổi. Hãy in lại biên bản trước khi tải."
             )
             self.nut_tai.setEnabled(False)
+            self.tep_bien_ban_chon = None
+            self.nhan_tep.setText("Chưa chọn ảnh/PDF biên bản đã ký.")
+            self.nut_hoan_tat.setEnabled(False)
 
     def tra_cuu(self):
         self.ma_luot_chon = None
@@ -554,33 +557,70 @@ class GiaoDienXuLySuCo(QWidget):
                 "Hãy in biên bản trước khi tải bản đã ký.",
             )
             return
+
         duong_dan, _ = QFileDialog.getOpenFileName(
-            self, "Tải biên bản đã ký", "",
+            self, "Chọn ảnh/PDF biên bản đã ký", "",
             "Biên bản đã ký (*.pdf *.jpg *.jpeg *.png)",
         )
         if not duong_dan:
             return
 
-        self.nut_tai.setEnabled(False)
+        try:
+            tep = self.service._kiem_tra_tep(duong_dan).resolve()
+            thu_muc_ban_in = (
+                GOC_DU_AN / "data" / "bien_ban_su_co_ban_in"
+            ).resolve()
+            if tep.is_relative_to(thu_muc_ban_in):
+                raise LoiXuLySuCo(
+                    "Đây là mẫu PDF chưa ký. "
+                    "Hãy chọn ảnh/PDF biên bản đã có chữ ký."
+                )
+        except Exception as exc:
+            QMessageBox.warning(
+                self, "Tệp không hợp lệ", str(exc)
+            )
+            return
+
+        # Chỉ ghi nhớ đường dẫn đã chọn, chưa ghi vào PostgreSQL.
+        self.tep_bien_ban_chon = tep
+        self.nhan_tep.setText(
+            f"Đã chọn: {tep.name} (chưa hoàn tất xử lý)"
+        )
+        self.nut_hoan_tat.setEnabled(True)
+
+    def hoan_tat_xu_ly(self):
+        if self.ban_in is None or self.tep_bien_ban_chon is None:
+            QMessageBox.warning(
+                self, "Chưa đủ thông tin",
+                "Hãy in biên bản và chọn tệp đã ký trước.",
+            )
+            return
+
+        self.nut_hoan_tat.setEnabled(False)
         try:
             ket_qua = self.service.luu_bien_ban_hoan_tat(
                 nguoi_dung=self.nguoi_dung,
                 ban_in=self.ban_in,
-                tep_bien_ban=duong_dan,
+                tep_bien_ban=str(self.tep_bien_ban_chon),
             )
-            self.nhan_tep.setText(Path(duong_dan).name)
-            QMessageBox.information(
-                self, "Đã lưu biên bản",
-                f"Đã lưu: {ket_qua['MaBB']}\n"
-                f"Bồi thường: {dinh_dang_tien(ket_qua['SoTien'])}",
-            )
-            self.tai_danh_sach_su_co()
-            self.tra_cuu()
         except Exception as exc:
-            self.nut_tai.setEnabled(True)
+            self.nut_hoan_tat.setEnabled(True)
             QMessageBox.warning(
-                self, "Không thể tải biên bản", str(exc)
+                self, "Không thể hoàn tất xử lý", str(exc)
             )
+            return
+
+        # Đã lưu thành công: xóa trạng thái form để tránh lưu lặp.
+        self.ma_luot_chon = None
+        self.khung.setEnabled(False)
+        self._lam_moi_form()
+        self.tai_danh_sach_su_co()
+        self.tra_cuu()
+        QMessageBox.information(
+            self, "Hoàn tất xử lý",
+            f"Đã lưu biên bản {ket_qua['MaBB']}.\n"
+            f"Bồi thường: {dinh_dang_tien(ket_qua['SoTien'])}",
+        )
 
     def tai_danh_sach_su_co(self):
         try:
@@ -631,31 +671,12 @@ class GiaoDienXuLySuCo(QWidget):
                         i, j, item
                     )
 
-            self.cap_nhat_nut_mo_bien_ban()
-
         except Exception as exc:
             QMessageBox.warning(
                 self,
                 "Không tải được hồ sơ",
                 str(exc),
             )
-
-    def cap_nhat_nut_mo_bien_ban(self):
-        hang = self.bang_su_co.currentRow()
-
-        co_tep = (
-            0 <= hang < len(self.cac_su_co)
-            and bool(
-                self.cac_su_co[hang].get(
-                    "DuongDanTep"
-                )
-            )
-            and bool(
-                self.bang_su_co.selectedItems()
-            )
-        )
-
-        self.nut_mo.setEnabled(co_tep)
 
     def mo_bien_ban(self):
         hang = self.bang_su_co.currentRow()
