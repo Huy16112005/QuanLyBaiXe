@@ -10,6 +10,8 @@ from PyQt6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
     QComboBox,
+    QListView,
+    QStyleFactory,
     QDateEdit,
     QScrollArea,
     QFrame,
@@ -269,13 +271,13 @@ class GiaoDienXuLyMatThe(QWidget):
 
         # ===== BIÊN BẢN MẤT THẺ =====
 
-        nhom = QGroupBox("BIÊN BẢN MẤT THẺ")
-        khung = QVBoxLayout(nhom)
+        self.nhom = QGroupBox("BIÊN BẢN MẤT THẺ")
+        khung = QVBoxLayout(self.nhom)
         khung.setSpacing(11)
 
         nhan_huong_dan = QLabel(
             "In biên bản → khách ghi nội dung và hai bên ký "
-            "→ tải ảnh/PDF đã ký."
+            "→ tải biên bản đã ký → nhấn Hoàn tất xử lý."
         )
         nhan_huong_dan.setWordWrap(True)
         khung.addWidget(nhan_huong_dan)
@@ -314,7 +316,7 @@ class GiaoDienXuLyMatThe(QWidget):
         self.nhan_tep.setWordWrap(True)
 
         self.nut_chon_tep = self.tao_nut(
-            "Chọn ảnh / PDF"
+            "Tải biên bản đã ký"
         )
         self.nut_chon_tep.clicked.connect(
             self.chon_tep
@@ -331,7 +333,7 @@ class GiaoDienXuLyMatThe(QWidget):
         hang_luu = QHBoxLayout()
 
         self.nut_luu = self.tao_nut(
-            "Hoàn tất xử lý mất thẻ",
+            "Hoàn tất xử lý",
             True,
         )
         self.nut_luu.clicked.connect(
@@ -343,7 +345,8 @@ class GiaoDienXuLyMatThe(QWidget):
         hang_luu.addStretch()
 
         khung.addLayout(hang_luu)
-        cot.addWidget(nhom)
+        cot.addWidget(self.nhom)
+        self.nhom.setEnabled(False)
 
         # ===== HỒ SƠ ĐÃ LƯU =====
 
@@ -374,6 +377,65 @@ class GiaoDienXuLyMatThe(QWidget):
         hang_loc.addWidget(self.o_tim_ho_so, 1)
 
         self.chon_khoang_ngay = QComboBox()
+        self.chon_khoang_ngay.setObjectName("boLocHoSo")
+        self.chon_khoang_ngay.setMinimumWidth(175)
+        self.chon_khoang_ngay.setMinimumHeight(38)
+        self.chon_khoang_ngay.setMaxVisibleItems(3)
+        # Dùng popup Qt thay cho menu native macOS.
+        self.chon_khoang_ngay.setStyle(QStyleFactory.create("Fusion"))
+        danh_sach_khoang = QListView(self.chon_khoang_ngay)
+        danh_sach_khoang.setStyle(QStyleFactory.create("Fusion"))
+        danh_sach_khoang.setSpacing(2)
+        danh_sach_khoang.setMinimumWidth(190)
+        self.chon_khoang_ngay.setView(danh_sach_khoang)
+        self.chon_khoang_ngay.setStyleSheet("""
+            QComboBox#boLocHoSo {
+                background: white;
+                color: #264357;
+                border: 1px solid #BED9E1;
+                border-radius: 8px;
+                padding: 7px 32px 7px 12px;
+            }
+            QComboBox#boLocHoSo:hover, QComboBox#boLocHoSo:focus {
+                border-color: #009DA8;
+            }
+            QComboBox#boLocHoSo::drop-down {
+                subcontrol-origin: padding;
+                subcontrol-position: top right;
+                width: 30px;
+                border: none;
+            }
+            QComboBox#boLocHoSo QAbstractItemView {
+                background: white;
+                color: #264357;
+                border: 1px solid #BED9E1;
+                border-radius: 8px;
+                selection-background-color: #DDF5F6;
+                selection-color: #007C87;
+                outline: none;
+            }
+        """)
+        danh_sach_khoang.setStyleSheet("""
+            QListView {
+                background: white;
+                color: #264357;
+                border: 1px solid #BED9E1;
+                border-radius: 8px;
+                padding: 4px;
+                outline: none;
+            }
+            QListView::item {
+                padding: 7px 10px;
+                border-radius: 5px;
+            }
+            QListView::item:selected {
+                background: #DDF5F6;
+                color: #007C87;
+            }
+            QListView::item:hover {
+                background: #EDF9FA;
+            }
+        """)
         for nhan, gia_tri in [
             ("Tất cả", "all"),
             ("Tháng này", "month"),
@@ -493,6 +555,8 @@ class GiaoDienXuLyMatThe(QWidget):
 
         self.nut_chon_tep.setEnabled(False)
         self.nut_luu.setEnabled(False)
+        self.nut_in.setEnabled(False)
+        self.nhom.setEnabled(False)
 
     def tra_cuu(self):
         """Tra cứu các lượt gửi theo biển số."""
@@ -554,7 +618,7 @@ class GiaoDienXuLyMatThe(QWidget):
             or hang >= len(self.danh_sach_luot)
         ):
             self.ma_luot = None
-            self.nut_in.setEnabled(False)
+            self._lam_trong_ban_nhap()
             return
 
         luot = self.danh_sach_luot[hang]
@@ -571,6 +635,7 @@ class GiaoDienXuLyMatThe(QWidget):
             and not luot["MaBBMT"]
         )
 
+        self.nhom.setEnabled(du_dieu_kien)
         self.nut_in.setEnabled(du_dieu_kien)
 
         if du_dieu_kien:
