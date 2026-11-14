@@ -172,6 +172,12 @@ class GiaoDienXuLyMatThe(QWidget):
                 background: #008B94;
             }
 
+            QPushButton#nutChinh:disabled {
+                background: #E7EFF2;
+                color: #91AAB4;
+                border: 1px solid #D7E4E8;
+            }
+
             QGroupBox {
                 border: 1px solid #B7E4E7;
                 border-radius: 10px;
