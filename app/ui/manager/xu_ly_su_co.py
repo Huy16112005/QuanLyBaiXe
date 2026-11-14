@@ -376,11 +376,9 @@ class GiaoDienXuLySuCo(QWidget):
 
         self.chon_khoang_ngay = QComboBox()
         for nhan, gia_tri in [
-            ("Mọi thời gian", "all"),
-            ("7 ngày gần đây", "7"),
-            ("30 ngày gần đây", "30"),
+            ("Tất cả", "all"),
             ("Tháng này", "month"),
-            ("Tùy chọn ngày", "custom"),
+            ("Khoảng ngày", "custom"),
         ]:
             self.chon_khoang_ngay.addItem(nhan, gia_tri)
         self.chon_khoang_ngay.currentIndexChanged.connect(
@@ -388,7 +386,7 @@ class GiaoDienXuLySuCo(QWidget):
         )
         hang_loc.addWidget(self.chon_khoang_ngay)
 
-        nut_loc = QPushButton("Lọc hồ sơ")
+        nut_loc = QPushButton("Tra cứu")
         nut_loc.setStyleSheet(NUT_PHU)
         nut_loc.clicked.connect(self.loc_ho_so)
         hang_loc.addWidget(nut_loc)
@@ -452,10 +450,6 @@ class GiaoDienXuLySuCo(QWidget):
     def _khoang_ngay_loc(self):
         che_do = self.chon_khoang_ngay.currentData()
         hom_nay = QDate.currentDate()
-        if che_do == "7":
-            return hom_nay.addDays(-6).toPyDate(), hom_nay.toPyDate()
-        if che_do == "30":
-            return hom_nay.addDays(-29).toPyDate(), hom_nay.toPyDate()
         if che_do == "month":
             return (
                 QDate(hom_nay.year(), hom_nay.month(), 1).toPyDate(),
