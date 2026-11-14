@@ -70,7 +70,7 @@ class XuLySuCoService:
         )
 
     @staticmethod
-    def _kiem_tra_cau_truc(session):
+    def _kiem_tra_cau_truc(session, can_ghi=False):
         """Khong tu ALTER TABLE, chi thong bao neu CDM moi chua san sang."""
         rows = session.execute(text("""
             SELECT column_name, is_nullable
@@ -90,7 +90,7 @@ class XuLySuCoService:
                 + ", ".join(thieu)
                 + ". Hay kiem tra tren quan_ly_bai_xe_test truoc."
             )
-        if cot.get("MaSuCo") == "NO":
+        if can_ghi and cot.get("MaSuCo") == "NO":
             raise LoiXuLySuCo(
                 'BIEN_BAN_SU_CO."MaSuCo" van bat buoc theo CDM cu. '
                 "Can di chuyen rang buoc sau khi kiem tra du lieu cu; "
@@ -244,7 +244,7 @@ class XuLySuCoService:
         try:
             with SessionLocal.begin() as session:
                 self._kiem_tra_quyen(session, nguoi_dung)
-                self._kiem_tra_cau_truc(session)
+                self._kiem_tra_cau_truc(session, can_ghi=True)
 
                 ten_db = session.execute(
                     text("SELECT current_database()")
