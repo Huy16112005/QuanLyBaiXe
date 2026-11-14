@@ -143,6 +143,77 @@ class QuanLyTheRFIDService:
             '''), {"ma_the": ma_the, "trang_thai": trang_thai_moi, "cu": cu})
 
     
+    def la_csdl_thu_nghiem(self):
+        """Chi hien thao tac khoi phuc the mat tren database test."""
+        with SessionLocal() as session:
+            self._kiem_tra_quyen(session)
+            return session.execute(
+                text("SELECT current_database() = 'quan_ly_bai_xe_test'")
+            ).scalar_one()
+
+    def khoi_phuc_the_mat_de_test(self, ma_the):
+        """Chuyen Mat -> Trong de kiem thu; khong xoa ho so lich su."""
+        ma_the = str(ma_the or "").strip()
+        if not ma_the:
+            raise LoiQuanLyTheRFID("Chua chon the RFID can khoi phuc.")
+
+        with SessionLocal.begin() as session:
+            self._kiem_tra_quyen(session)
+
+            # Phai kiem tra tai PostgreSQL, khong chi dua vao giao dien.
+            ten_csdl = session.execute(
+                text("SELECT current_database()")
+            ).scalar_one()
+            if ten_csdl != "quan_ly_bai_xe_test":
+                raise LoiQuanLyTheRFID(
+                    "Khoi phuc the bao mat chi duoc phep tren "
+                    "quan_ly_bai_xe_test."
+                )
+
+            the = session.execute(text("""
+                SELECT "MaThe", "TrangThai"
+                FROM public."THE_RFID"
+                WHERE "MaThe" = :ma_the
+                FOR UPDATE
+            """), {"ma_the": ma_the}).mappings().first()
+
+            if the is None:
+                raise LoiQuanLyTheRFID(
+                    "The khong con ton tai. Hay lam moi danh sach."
+                )
+            if the["TrangThai"] != "Mat":
+                raise LoiQuanLyTheRFID(
+                    "Chi co the khoi phuc the dang o trang thai Da mat."
+                )
+
+            # Khong cho cap lai the dang thuoc xe chua ra, ke ca
+            # truong hop du lieu TrangThai/GioRa khong dong bo.
+            dang_su_dung = session.execute(text("""
+                SELECT 1
+                FROM public."LUOT_GUI"
+                WHERE "MaThe" = :ma_the
+                  AND ("TrangThai" = 'DangGui' OR "GioRa" IS NULL)
+                LIMIT 1
+            """), {"ma_the": ma_the}).first()
+            if dang_su_dung:
+                raise LoiQuanLyTheRFID(
+                    "The van gan voi luot gui chua ket thuc. "
+                    "Khong the khoi phuc."
+                )
+
+            ket_qua = session.execute(text("""
+                UPDATE public."THE_RFID"
+                SET "TrangThai" = 'Trong'
+                WHERE "MaThe" = :ma_the
+                  AND "TrangThai" = 'Mat'
+            """), {"ma_the": ma_the})
+            if ket_qua.rowcount != 1:
+                raise LoiQuanLyTheRFID(
+                    "Trang thai the da thay doi, hay lam moi."
+                )
+
+        return True
+
     def lay_lich_su(
         self,
         ma_the,
