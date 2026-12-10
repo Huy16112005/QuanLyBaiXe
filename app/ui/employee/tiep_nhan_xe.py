@@ -1,3 +1,4 @@
+import os
 import cv2
 import time
 
@@ -48,6 +49,7 @@ class GiaoDienTiepNhanXe(QWidget):
         self.nguoi_dung = nguoi_dung
         self.ma_tram = ma_tram
         self.dich_vu = ParkingService()
+        self.bat_camera = os.getenv("QLBX_DEMO_TAT_CAMERA") != "1"
 
         self.tao_giao_dien()
         self.dat_tram(ma_tram)
@@ -71,7 +73,12 @@ class GiaoDienTiepNhanXe(QWidget):
         self.thoi_diem_ai_truoc = 0.0
 
         # Khoi dong luong AI rieng
-        self.khoi_tao_luong_ai()
+        if self.bat_camera:
+            self.khoi_tao_luong_ai()
+        else:
+            self.dong_camera()
+            self.nhan_trang_thai_ai.setText("Demo: Nhập biển số thủ công")
+            self.nut_chup.setEnabled(False)
 
     def cau_hinh_quet_rfid_tu_dong(self):
         # Dau doc HID tu nhap ky tu vao o RFID.
@@ -782,7 +789,7 @@ class GiaoDienTiepNhanXe(QWidget):
             )
 
     def mo_camera(self):
-        if not self.isVisible():
+        if not self.bat_camera or not self.isVisible():
             return
 
         if self.camera is not None:
@@ -887,6 +894,10 @@ class GiaoDienTiepNhanXe(QWidget):
             self.camera = None
 
         self.nhan_hinh_camera.clear()
+        if not self.bat_camera:
+            self.nhan_hinh_camera.setText("CAMERA ĐÃ TẮT")
+            self.trang_thai_camera.setText("Đã tắt")
+            return
         self.nhan_hinh_camera.setText(
             "CAMERA CHƯA KẾT NỐI"
         )
@@ -897,7 +908,7 @@ class GiaoDienTiepNhanXe(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
 
-        if hasattr(self, "hen_gio_camera"):
+        if self.bat_camera and hasattr(self, "hen_gio_camera"):
             QTimer.singleShot(0, self.mo_camera)
 
     def hideEvent(self, event):
