@@ -26,6 +26,7 @@ from PyQt6.QtWidgets import (
 )
 
 from app.services.quan_ly_nhan_vien import QuanLyNhanVienService
+from app.services.xac_thuc import kiem_tra_mat_khau_moi
 
 
 TRANG_THAI = [
@@ -375,6 +376,66 @@ class HopThoaiNhanVien(QDialog):
             return
 
         self.accept()
+
+
+class HopThoaiDatLaiMatKhau(QDialog):
+    """Nhap mat khau moi truoc khi ghi vao co so du lieu."""
+
+    def __init__(self, nv, service, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Đặt lại mật khẩu")
+        self.setMinimumWidth(480)
+        self.service = service
+        self.mat_khau = None
+        cot = QVBoxLayout(self)
+        form = QFormLayout()
+        form.addRow("Mã nhân viên:", QLabel(nv["MaNV"]))
+        form.addRow("Tên đăng nhập:", QLabel(nv["TenDangNhap"]))
+
+        self.o_mat_khau = QLineEdit(self.service._sinh_mat_khau())
+        self.o_mat_khau.setEchoMode(QLineEdit.EchoMode.Normal)
+        form.addRow("Mật khẩu mới:", self.o_mat_khau)
+        cot.addLayout(form)
+
+        nhan = QLabel("Có thể chỉnh mật khẩu mới. Mật khẩu cũ chỉ hết hiệu lực sau khi xác nhận. Tối thiểu 8 ký tự.")
+        nhan.setWordWrap(True)
+        cot.addWidget(nhan)
+
+        hang = QHBoxLayout()
+        nut_tao = QPushButton("Tạo ngẫu nhiên")
+        nut_tao.clicked.connect(self.tao_ngau_nhien)
+        hang.addWidget(nut_tao)
+        hang.addStretch()
+        nut_huy = QPushButton("Hủy")
+        nut_huy.clicked.connect(self.reject)
+        hang.addWidget(nut_huy)
+        nut_luu = QPushButton("Xác nhận đặt lại")
+        nut_luu.clicked.connect(self.xac_nhan)
+        hang.addWidget(nut_luu)
+        cot.addLayout(hang)
+        self.o_mat_khau.setFocus()
+        self.o_mat_khau.selectAll()
+
+    def tao_ngau_nhien(self):
+        self.o_mat_khau.setText(self.service._sinh_mat_khau())
+        self.o_mat_khau.setFocus()
+        self.o_mat_khau.selectAll()
+
+    def xac_nhan(self):
+        mat_khau = self.o_mat_khau.text()
+        try:
+            kiem_tra_mat_khau_moi(mat_khau)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Mật khẩu không hợp lệ", str(exc))
+            return
+        self.mat_khau = mat_khau
+        self.o_mat_khau.clear()
+        self.accept()
+
+    def reject(self):
+        self.mat_khau = None
+        self.o_mat_khau.clear()
+        super().reject()
 
 
 class HopThoaiTaiKhoanMoi(QDialog):
@@ -988,26 +1049,17 @@ class GiaoDienQuanLyNhanVien(QWidget):
             )
             return
 
-        hoi = QMessageBox.question(
-            self,
-            "Xác nhận đặt lại mật khẩu",
-            (
-                f"Đặt lại mật khẩu cho "
-                f"{nv['MaNV']} – {nv['HoTen']}?\n\n"
-                "Mật khẩu cũ sẽ không còn hiệu lực."
-            ),
-        )
-
-        if (
-            hoi
-            != QMessageBox.StandardButton.Yes
-        ):
+        hop_thoai = HopThoaiDatLaiMatKhau(nv, self.service, self)
+        if hop_thoai.exec() != QDialog.DialogCode.Accepted:
             return
+
+        mat_khau_moi = hop_thoai.mat_khau
+        hop_thoai.mat_khau = None
 
         try:
             ket_qua = (
                 self.service.dat_lai_mat_khau(
-                    nv["MaNV"]
+                    nv["MaNV"], mat_khau_moi
                 )
             )
 
