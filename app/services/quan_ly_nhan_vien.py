@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app.database.ket_noi import SessionLocal
+from app.services.xac_thuc import kiem_tra_mat_khau_moi
 
 
 class LoiQuanLyNhanVien(Exception):
@@ -618,14 +619,16 @@ class QuanLyNhanVienService:
                 "do ràng buộc cơ sở dữ liệu."
             ) from exc
 
-    def dat_lai_mat_khau(self, ma_nv):
+    def dat_lai_mat_khau(self, ma_nv, mat_khau_moi=None):
         """
         Quản lý cấp mật khẩu mới cho nhân viên.
 
         Sau khi transaction commit thành công,
         mật khẩu cũ không thể đăng nhập lại.
         """
-        mat_khau_moi = self._sinh_mat_khau()
+        if mat_khau_moi is None:
+            mat_khau_moi = self._sinh_mat_khau()
+        kiem_tra_mat_khau_moi(mat_khau_moi)
 
         with SessionLocal.begin() as session:
             self._kiem_tra_quyen(session)
