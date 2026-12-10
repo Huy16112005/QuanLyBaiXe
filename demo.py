@@ -244,6 +244,8 @@ def main():
         )
         return 1
 
+    # Tat camera va luong nhan dien trong cua so kiem thu 5 tab.
+    os.environ["QLBX_DEMO_TAT_CAMERA"] = "1"
     cua_so = CuaSoDemo()
     cua_so.showMaximized()
     return app.exec()
