@@ -1,7 +1,9 @@
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, Qt, pyqtSignal
+from PyQt6.QtGui import QKeySequence
 from PyQt6.QtWidgets import (
     QWidget,
+    QLineEdit,
     QVBoxLayout,
     QHBoxLayout,
     QFrame,
@@ -17,6 +19,37 @@ from qfluentwidgets import (
 )
 
 from app.services.xac_thuc import AuthService
+
+
+class OMatKhau(PasswordLineEdit):
+    """Giu giao dien mat khau, cho phep dan tren macOS va Windows."""
+
+    @staticmethod
+    def _la_lenh_dan(event):
+        return event.matches(QKeySequence.StandardKey.Paste) or (
+            event.key() == Qt.Key.Key_V
+            and event.modifiers() in (
+                Qt.KeyboardModifier.ControlModifier,
+                Qt.KeyboardModifier.MetaModifier,
+            )
+        )
+
+    def event(self, event):
+        if event.type() == QEvent.Type.ShortcutOverride and self._la_lenh_dan(event):
+            event.accept()
+            return True
+        return super().event(event)
+
+    def keyPressEvent(self, event):
+        if self._la_lenh_dan(event):
+            QLineEdit.paste(self)
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def contextMenuEvent(self, event):
+        # Dung menu goc Qt de thao tac Paste van co trong che do mat khau.
+        QLineEdit.contextMenuEvent(self, event)
 
 
 class CuaSoDangNhap(QWidget):
@@ -95,7 +128,7 @@ class CuaSoDangNhap(QWidget):
 
         # Mat khau
         nhan_mat_khau = BodyLabel("Mật khẩu")
-        self.o_mat_khau = PasswordLineEdit()
+        self.o_mat_khau = OMatKhau()
         self.o_mat_khau.setPlaceholderText("Nhập mật khẩu")
         self.o_mat_khau.setMinimumHeight(40)
 
