@@ -80,54 +80,6 @@ class AuthService:
             "VaiTro": ket_qua["VaiTro"]
         }
 
-    def doi_mat_khau(self, nguoi_dung, mat_khau_cu, mat_khau_moi):
-        kiem_tra_mat_khau_moi(mat_khau_moi)
-        if not mat_khau_cu:
-            raise ValueError("Vui lòng nhập mật khẩu hiện tại.")
-
-        with SessionLocal.begin() as session:
-            tk = session.execute(
-                text("""
-                    SELECT tk."MaTK", tk."MatKhauMaHoa"
-                    FROM "TAI_KHOAN" tk
-                    JOIN "NHAN_VIEN" nv ON nv."MaNV" = tk."MaNV"
-                    WHERE tk."MaTK" = :ma_tk
-                      AND tk."MaNV" = :ma_nv
-                      AND tk."VaiTro" = :vai_tro
-                      AND tk."VaiTro" IN ('NhanVien', 'QuanLy')
-                      AND tk."TrangThai" = 'HoatDong'
-                      AND nv."TrangThaiLamViec" = 'DangLam'
-                    FOR UPDATE OF tk
-                """),
-                {
-                    "ma_tk": nguoi_dung.get("MaTK"),
-                    "ma_nv": nguoi_dung.get("MaNV"),
-                    "vai_tro": nguoi_dung.get("VaiTro"),
-                },
-            ).mappings().first()
-
-            if not tk:
-                raise ValueError("Phiên đăng nhập không hợp lệ.")
-            hash_cu = tk["MatKhauMaHoa"].encode("utf-8")
-            cu = mat_khau_cu.encode("utf-8")
-            if len(cu) > 72 or not bcrypt.checkpw(cu, hash_cu):
-                raise ValueError("Mật khẩu hiện tại không đúng.")
-            moi = mat_khau_moi.encode("utf-8")
-            if bcrypt.checkpw(moi, hash_cu):
-                raise ValueError("Mật khẩu mới phải khác mật khẩu hiện tại.")
-
-            session.execute(
-                text("""
-                    UPDATE "TAI_KHOAN"
-                    SET "MatKhauMaHoa" = :hash
-                    WHERE "MaTK" = :ma_tk
-                """),
-                {
-                    "hash": bcrypt.hashpw(moi, bcrypt.gensalt()).decode("utf-8"),
-                    "ma_tk": tk["MaTK"],
-                },
-            )
-
     @staticmethod
     def co_quyen(nguoi_dung, vai_tro: str) -> bool:
         """Kiem tra quyen truy cap theo vai tro."""
