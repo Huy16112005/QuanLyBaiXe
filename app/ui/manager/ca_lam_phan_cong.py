@@ -1,6 +1,7 @@
 
 """Giao diện Ca làm & phân công nhân viên."""
 
+import calendar
 from datetime import date, datetime, timedelta
 
 from PyQt6.QtCore import QDate, Qt
@@ -18,6 +19,7 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QTabWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -297,6 +299,313 @@ class HopThoaiPhanCong(QDialog):
 # ==========================================
 # TRANG QUẢN LÝ CA LÀM
 # ==========================================
+class LichThangPhanCong(QWidget):
+    """Chon nhieu ca cua mot nhan vien tren lich thang."""
+
+    MAU_CA = [
+        ("#DDF3E4", "#166534"),
+        ("#DDEBFC", "#1D4ED8"),
+        ("#EAE2FA", "#6D28D9"),
+    ]
+
+    def __init__(self, service, parent=None):
+        super().__init__(parent)
+        self.service = service
+        self.danh_muc = {"ca": [], "nhan_vien": [], "vi_tri": []}
+        self.thang = date.today().replace(day=1)
+        self.da_chon = {}
+        self.da_luu = []
+        self.hien_tai = datetime.now()
+        self.da_tai = False
+        self.tao_giao_dien()
+
+    def tao_giao_dien(self):
+        cot = QVBoxLayout(self)
+        cot.setContentsMargins(12, 12, 12, 12)
+        cot.setSpacing(10)
+
+        hang = QHBoxLayout()
+        hang.addWidget(QLabel("Nhân viên:"))
+        self.o_nv = QComboBox()
+        self.o_nv.setMinimumHeight(33)
+        hang.addWidget(self.o_nv, 1)
+        hang.addWidget(QLabel("Vị trí làm việc:"))
+        self.o_vt = QComboBox()
+        self.o_vt.setMinimumHeight(33)
+        hang.addWidget(self.o_vt, 1)
+        cot.addLayout(hang)
+
+        dieu_huong = QHBoxLayout()
+        truoc = nut("‹ Tháng trước")
+        truoc.clicked.connect(lambda: self.doi_thang(-1))
+        dieu_huong.addWidget(truoc)
+        dieu_huong.addStretch()
+        self.nhan_thang = QLabel()
+        self.nhan_thang.setStyleSheet(
+            "font-size: 18px; font-weight: 700; color: #20354D;"
+        )
+        dieu_huong.addWidget(self.nhan_thang)
+        dieu_huong.addStretch()
+        sau = nut("Tháng sau ›")
+        sau.clicked.connect(lambda: self.doi_thang(1))
+        dieu_huong.addWidget(sau)
+        hom_nay = nut("Tháng này")
+        hom_nay.clicked.connect(self.ve_thang_nay)
+        dieu_huong.addWidget(hom_nay)
+        lam_moi = nut("Làm mới")
+        lam_moi.clicked.connect(self.tai_lai_lich)
+        dieu_huong.addWidget(lam_moi)
+        cot.addLayout(dieu_huong)
+
+        chu_thich = QLabel(
+            "Xanh lá: sáng   |   Xanh dương: chiều   |   Tím: đêm"
+            "   |   ✓ Đã lưu   |   Xám: chưa chọn / không khả dụng"
+        )
+        chu_thich.setWordWrap(True)
+        chu_thich.setStyleSheet("color: #52697C;")
+        cot.addWidget(chu_thich)
+
+        self.nhan_loi = QLabel()
+        self.nhan_loi.setWordWrap(True)
+        self.nhan_loi.setStyleSheet("color: #B42318;")
+        cot.addWidget(self.nhan_loi)
+
+        self.luoi = QGridLayout()
+        self.luoi.setSpacing(2)
+        for i in range(7):
+            self.luoi.setColumnStretch(i, 1)
+        cot.addLayout(self.luoi)
+
+        duoi = QHBoxLayout()
+        self.nhan_tong = QLabel()
+        self.nhan_tong.setWordWrap(True)
+        duoi.addWidget(self.nhan_tong, 1)
+        bo = nut("Bỏ chọn")
+        bo.clicked.connect(self.bo_chon)
+        duoi.addWidget(bo)
+        self.nut_luu = nut("Lưu phân công", chinh=True)
+        self.nut_luu.clicked.connect(self.luu)
+        duoi.addWidget(self.nut_luu)
+        cot.addLayout(duoi)
+        cot.addStretch()
+
+        self.o_nv.currentIndexChanged.connect(self.doi_nhan_vien)
+        self.o_vt.currentIndexChanged.connect(self.ve_lich)
+        self.ve_lich()
+
+    def cap_nhat_danh_muc(self, danh_muc):
+        nv_cu = self.o_nv.currentData()
+        vt_cu = self.o_vt.currentData()
+        self.danh_muc = danh_muc
+        for o, ds, khoa, ten in (
+            (self.o_nv, danh_muc["nhan_vien"], "MaNV", "HoTen"),
+            (self.o_vt, danh_muc["vi_tri"], "MaViTri", "TenViTri"),
+        ):
+            o.blockSignals(True)
+            o.clear()
+            for d in ds:
+                nhan = d[ten]
+                if khoa == "MaNV":
+                    nhan = f'{d[khoa]} – {nhan}'
+                o.addItem(nhan, d[khoa])
+            o.blockSignals(False)
+        for o, cu in ((self.o_nv, nv_cu), (self.o_vt, vt_cu)):
+            i = o.findData(cu)
+            if i >= 0:
+                o.blockSignals(True)
+                o.setCurrentIndex(i)
+                o.blockSignals(False)
+        if self.o_nv.currentData() != nv_cu:
+            self.da_chon.clear()
+        self.tai_lai_lich()
+
+    def doi_nhan_vien(self, *_):
+        self.da_chon.clear()
+        self.tai_lai_lich()
+
+    def doi_thang(self, buoc):
+        thang_moi = ngay_qt(self.thang).addMonths(buoc).toPyDate()
+        self.chuyen_thang(thang_moi)
+
+    def ve_thang_nay(self):
+        self.chuyen_thang(date.today().replace(day=1))
+
+    def chuyen_thang(self, thang):
+        if thang == self.thang:
+            return
+        if self.da_chon:
+            hoi = QMessageBox.question(
+                self, "Chuyển tháng",
+                "Các ca chưa lưu sẽ bị bỏ chọn. Tiếp tục?"
+            )
+            if hoi != QMessageBox.StandardButton.Yes:
+                return
+        self.thang = thang
+        self.da_chon.clear()
+        self.tai_lai_lich()
+
+    def tai_lai_lich(self):
+        self.da_tai = False
+        self.da_luu = []
+        self.nhan_loi.clear()
+        ma_nv = self.o_nv.currentData()
+        if ma_nv:
+            try:
+                cuoi = self.thang.replace(
+                    day=calendar.monthrange(self.thang.year, self.thang.month)[1]
+                )
+                kq = self.service.lay_lich_nhan_vien(
+                    ma_nv, self.thang - timedelta(days=7),
+                    cuoi + timedelta(days=7)
+                )
+                self.da_luu = kq["lich"]
+                self.hien_tai = kq["hien_tai"]
+                self.da_tai = True
+            except Exception as e:
+                self.nhan_loi.setText(f"Không tải được lịch: {e}")
+        self.ve_lich()
+
+    def _ly_do(self, ngay, ca, bo_qua_ngay=False):
+        if not self.da_tai:
+            return "Chưa tải được lịch nhân viên"
+        if datetime.combine(ngay, ca["GioBatDau"]) <= self.hien_tai:
+            return "Ca đã bắt đầu"
+        if any(x["Ngay"] == ngay for x in self.da_luu):
+            return "Nhân viên đã có phân công trong ngày"
+        lich = list(self.da_luu)
+        for d, ma_ca in self.da_chon.items():
+            if bo_qua_ngay and d == ngay:
+                continue
+            c = next((x for x in self.danh_muc["ca"] if x["MaCa"] == ma_ca), None)
+            if c:
+                lich.append({**c, "Ngay": d})
+        dau = ngay - timedelta(days=ngay.weekday())
+        cuoi = dau + timedelta(days=6)
+        if sum(dau <= x["Ngay"] <= cuoi for x in lich) >= 6:
+            return "Tối đa 6 ca mỗi tuần"
+        bat, ket = self.service._thoi_diem(ngay, ca)
+        for x in lich:
+            if x["Ngay"] == ngay:
+                return "Tối đa 1 ca mỗi ngày"
+            d, k = self.service._thoi_diem(x["Ngay"], x)
+            if bat < k + timedelta(hours=8) and d < ket + timedelta(hours=8):
+                return "Cần nghỉ ít nhất 8 giờ giữa hai ca"
+        return ""
+
+    def chon_ca(self, ngay, ma_ca):
+        if self.da_chon.get(ngay) == ma_ca:
+            del self.da_chon[ngay]
+        else:
+            ca = next(x for x in self.danh_muc["ca"] if x["MaCa"] == ma_ca)
+            loi = self._ly_do(ngay, ca, True)
+            if loi:
+                QMessageBox.information(self, "Không thể chọn ca", loi)
+                return
+            self.da_chon[ngay] = ma_ca
+        self.ve_lich()
+
+    def bo_chon(self):
+        self.da_chon.clear()
+        self.ve_lich()
+
+    def ve_lich(self, *_):
+        while self.luoi.count():
+            item = self.luoi.takeAt(0)
+            if item.widget():
+                item.widget().hide()
+                item.widget().deleteLater()
+        self.nhan_thang.setText(f"Tháng {self.thang.month:02d} năm {self.thang.year}")
+        for i, ten in enumerate(("T2", "T3", "T4", "T5", "T6", "T7", "CN")):
+            nhan = QLabel(ten)
+            nhan.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            nhan.setStyleSheet("background: #E8EDF1; padding: 6px; font-weight: 600;")
+            self.luoi.addWidget(nhan, 0, i)
+
+        da_luu = {(x["Ngay"], x["MaCa"]): x for x in self.da_luu}
+        tuan = calendar.Calendar(firstweekday=0).monthdatescalendar(
+            self.thang.year, self.thang.month
+        )
+        for hang, ds in enumerate(tuan, 1):
+            for cot, ngay in enumerate(ds):
+                khung = QFrame()
+                khung.setObjectName("oNgayLich")
+                trong_thang = ngay.month == self.thang.month
+                nen = "#FFFFFF" if trong_thang else "#E8EDF1"
+                vien = "#008A95" if ngay == self.hien_tai.date() else "#DCE6EB"
+                khung.setStyleSheet(
+                    f"QFrame#oNgayLich {{background: {nen}; border: 1px solid {vien};}}"
+                )
+                bo = QVBoxLayout(khung)
+                bo.setContentsMargins(4, 3, 4, 4)
+                bo.setSpacing(3)
+                nhan = QLabel(str(ngay.day) if trong_thang else "")
+                nhan.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                nhan.setStyleSheet("font-weight: 600; border: 0;")
+                bo.addWidget(nhan)
+                if trong_thang:
+                    for i, ca in enumerate(self.danh_muc["ca"]):
+                        ma_ca = ca["MaCa"]
+                        mau, chu = self.MAU_CA[i % len(self.MAU_CA)]
+                        ten = ca["TenCa"].replace("Ca ", "", 1)
+                        cu = da_luu.get((ngay, ma_ca))
+                        chon = self.da_chon.get(ngay) == ma_ca
+                        ly_do = self._ly_do(ngay, ca, True)
+                        b = QPushButton(f"✓ {ten}" if cu else ten)
+                        b.setMinimumHeight(24)
+                        b.setMaximumHeight(30)
+                        b.setEnabled(bool(chon or (not cu and not ly_do)))
+                        if cu:
+                            b.setToolTip(f'Đã lưu: {cu["TenViTri"]}')
+                        elif ly_do:
+                            b.setToolTip(ly_do)
+                        else:
+                            b.setToolTip(f'{ca["GioBatDau"]:%H:%M} – {ca["GioKetThuc"]:%H:%M}')
+                        bg = mau if cu or chon else "#F1F3F5"
+                        fg = chu if cu or chon else "#52697C"
+                        b.setStyleSheet(
+                            f"QPushButton {{background: {bg}; color: {fg}; "
+                            "border: 0; border-radius: 4px; font-size: 12px; padding: 2px;}"
+                            "QPushButton:hover {border: 1px solid #008A95;}"
+                            f"QPushButton:disabled {{background: {bg}; color: {fg if cu else '#A4AFB5'};}}"
+                        )
+                        b.clicked.connect(lambda checked=False, d=ngay, m=ma_ca: self.chon_ca(d, m))
+                        bo.addWidget(b)
+                else:
+                    bo.addStretch()
+                self.luoi.addWidget(khung, hang, cot)
+        gio = 0
+        for ngay, ma_ca in self.da_chon.items():
+            ca = next((x for x in self.danh_muc["ca"] if x["MaCa"] == ma_ca), None)
+            if ca:
+                d, k = self.service._thoi_diem(ngay, ca)
+                gio += (k-d).total_seconds()/3600
+        self.nhan_tong.setText(
+            f"{len(self.da_chon)} ngày làm việc  |  "
+            f"{len(self.da_chon)} ca đã chọn  |  {gio:g} giờ"
+        )
+        self.nut_luu.setText(f"Lưu phân công ({len(self.da_chon)} ca)")
+        self.nut_luu.setEnabled(bool(
+            self.da_tai and self.da_chon and self.o_nv.currentData()
+            and self.o_vt.currentData()
+        ))
+
+    def luu(self):
+        if not self.da_chon:
+            return
+        try:
+            dem = self.service.them_nhieu(
+                self.o_nv.currentData(), self.o_vt.currentData(),
+                list(self.da_chon.items())
+            )
+        except Exception as e:
+            QMessageBox.warning(self, "Không lưu được", str(e))
+            self.tai_lai_lich()
+            return
+        self.da_chon.clear()
+        self.tai_lai_lich()
+        QMessageBox.information(self, "Thành công", f"Đã lưu {dem} ca phân công.")
+
+
 class GiaoDienCaLamPhanCong(QWidget):
     def __init__(
         self,
@@ -361,6 +670,30 @@ class GiaoDienCaLamPhanCong(QWidget):
         self.hang_ca = QHBoxLayout()
         self.hang_ca.setSpacing(10)
         cot.addLayout(self.hang_ca)
+
+        # Hai tab: lich thang va chi tiet theo ngay.
+        self.tabs_phan_cong = QTabWidget()
+        self.tabs_phan_cong.setObjectName("tabsPhanCong")
+        self.tabs_phan_cong.setStyleSheet("""
+            QTabWidget#tabsPhanCong::pane { border: 1px solid #DCE6EB; }
+            QTabWidget#tabsPhanCong > QTabBar::tab {
+                background: #E8EDF1; color: #26465D;
+                padding: 10px 20px; border-radius: 0;
+                border-bottom: 3px solid #DCE6EB;
+            }
+            QTabWidget#tabsPhanCong > QTabBar::tab:selected {
+                background: white; border-bottom: 3px solid #008A95;
+                font-weight: 600;
+            }
+        """)
+        cot.addWidget(self.tabs_phan_cong)
+        self.lich_thang = LichThangPhanCong(self.service)
+        self.tabs_phan_cong.addTab(self.lich_thang, "Lập lịch phân công")
+        chi_tiet = QWidget()
+        self.tabs_phan_cong.addTab(chi_tiet, "Chi tiết theo ngày")
+        cot = QVBoxLayout(chi_tiet)
+        cot.setContentsMargins(10, 10, 10, 10)
+        cot.setSpacing(12)
 
         # ===== NGÀY VÀ CA ĐANG XEM =====
         hang = QHBoxLayout()
@@ -593,12 +926,20 @@ class GiaoDienCaLamPhanCong(QWidget):
         self.cap_nhat_nut()
 
         # ===== SỰ KIỆN =====
+        self.tabs_phan_cong.currentChanged.connect(self.doi_tab_phan_cong)
         self.o_ngay.dateChanged.connect(
             self.doi_ngay
         )
         self.o_ca.currentIndexChanged.connect(
             self.hien_thi_ca
         )
+
+    def doi_tab_phan_cong(self, index):
+        if index == 0:
+            self.lich_thang.cap_nhat_danh_muc(self.danh_muc)
+        else:
+            self.hien_thi_ca()
+            self.tra_cuu()
 
     # ==========================================
     # HIỂN THỊ THÔNG TIN 3 CA
@@ -676,6 +1017,7 @@ class GiaoDienCaLamPhanCong(QWidget):
             )
 
             self._ve_the_ca()
+            self.lich_thang.cap_nhat_danh_muc(self.danh_muc)
 
             self.o_ca.blockSignals(True)
             self.o_ca.clear()
