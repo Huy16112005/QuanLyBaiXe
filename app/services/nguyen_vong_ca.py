@@ -5,7 +5,7 @@ import json
 import os
 import re
 import tempfile
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from unicodedata import normalize
@@ -34,8 +34,21 @@ def _doc_hang(tep):
     raise ValueError("Chỉ hỗ trợ CSV và XLSX.")
 
 
+def _ngay_tuan(v):
+    if isinstance(v, datetime):
+        return v.date()
+    if isinstance(v, date):
+        return v
+    for mau in ("%Y-%m-%d", "%d/%m/%Y", "%Y/%m/%d"):
+        try:
+            return datetime.strptime(str(v or "").strip(), mau).date()
+        except ValueError:
+            pass
+    raise ValueError("Tuần bắt đầu phải là ngày thứ Hai, định dạng YYYY-MM-DD.")
+
+
 def doc_nguyen_vong(tep, danh_muc):
-    """Tra ve (tuan, du lieu, so phan hoi lap); dong cuoi cung duoc uu tien."""
+    """Tra ve ({tuan ISO: {ma_nv: lich}}, so phan hoi lap)."""
     rows = _doc_hang(tep)
     if not rows:
         raise ValueError("Tệp không có dữ liệu.")
@@ -43,19 +56,29 @@ def doc_nguyen_vong(tep, danh_muc):
     if headers.count("ma nhan vien") != 1:
         raise ValueError("Cần đúng một cột Mã nhân viên.")
     cot_nv = headers.index("ma nhan vien")
-    cot_ngay = {}
-    for i, h in enumerate(headers):
-        m = re.fullmatch(r"ca (\d{4}-\d{2}-\d{2})", h)
-        if m:
-            d = date.fromisoformat(m.group(1))
-            if d in cot_ngay:
-                raise ValueError("Có cột ngày trùng lặp.")
-            cot_ngay[d] = i
-    ngay = sorted(cot_ngay)
-    if len(ngay) != 7 or ngay[0].weekday() != 0 or any(
-        d != ngay[0] + timedelta(days=i) for i, d in enumerate(ngay)
-    ):
-        raise ValueError("Cần đủ 7 cột Ca YYYY-MM-DD của một tuần từ thứ Hai đến Chủ nhật.")
+    thu = ["thu hai", "thu ba", "thu tu", "thu nam", "thu sau", "thu bay", "chu nhat"]
+    form_chung = "tuan bat dau" in headers
+    if form_chung:
+        if headers.count("tuan bat dau") != 1 or any(headers.count(t) != 1 for t in thu):
+            raise ValueError("Cần cột Tuần bắt đầu và đủ 7 cột Thứ Hai đến Chủ nhật.")
+        cot_tuan = headers.index("tuan bat dau")
+        cot = [headers.index(t) for t in thu]
+    else:
+        cot_ngay = {}
+        for i, h in enumerate(headers):
+            m = re.fullmatch(r"ca (\d{4}-\d{2}-\d{2})", h)
+            if m:
+                d = date.fromisoformat(m.group(1))
+                if d in cot_ngay:
+                    raise ValueError("Có cột ngày trùng lặp.")
+                cot_ngay[d] = i
+        ngay = sorted(cot_ngay)
+        if len(ngay) != 7 or ngay[0].weekday() != 0 or any(
+            d != ngay[0] + timedelta(days=i) for i, d in enumerate(ngay)
+        ):
+            raise ValueError("Cần mẫu dùng chung hoặc đủ 7 cột Ca YYYY-MM-DD của một tuần.")
+        tuan_co_dinh = ngay[0]
+        cot = [cot_ngay[d] for d in ngay]
 
     nv_hop_le = {str(x["MaNV"]).upper(): str(x["MaNV"]) for x in danh_muc["nhan_vien"]}
     ca_map = {}
@@ -77,9 +100,16 @@ def doc_nguyen_vong(tep, danh_muc):
         if ma not in nv_hop_le:
             raise ValueError(f"Dòng {stt}: mã nhân viên không hợp lệ hoặc không còn làm việc: {ma}")
         nv = nv_hop_le[ma]
+        try:
+            tuan = _ngay_tuan(cell(cot_tuan)) if form_chung else tuan_co_dinh
+        except ValueError as e:
+            raise ValueError(f"Dòng {stt}: {e}") from e
+        if tuan.weekday() != 0:
+            raise ValueError(f"Dòng {stt}: {tuan:%d/%m/%Y} không phải thứ Hai.")
         lich = {}
-        for d in ngay:
-            v = _chuan(cell(cot_ngay[d]))
+        for i, c in enumerate(cot):
+            d = tuan + timedelta(days=i)
+            v = _chuan(cell(c))
             if v == "khong the lam":
                 lich[d.isoformat()] = []
                 continue
@@ -87,12 +117,13 @@ def doc_nguyen_vong(tep, danh_muc):
             if not ds or any(x not in ca_map for x in ds):
                 raise ValueError(f"Dòng {stt}, {d:%d/%m/%Y}: chọn ca hợp lệ hoặc Không thể làm riêng.")
             lich[d.isoformat()] = sorted({ca_map[x] for x in ds})
-        if nv in ket_qua:
+        nhom = ket_qua.setdefault(tuan.isoformat(), {})
+        if nv in nhom:
             lap += 1
-        ket_qua[nv] = lich
+        nhom[nv] = lich
     if not ket_qua:
         raise ValueError("Tệp chưa có phản hồi.")
-    return ngay[0], ket_qua, lap
+    return ket_qua, lap
 
 
 def _duong_dan():
@@ -113,10 +144,10 @@ def tai_nguyen_vong():
     return kq
 
 
-def luu_tuan(tuan, du_lieu):
-    """Thay snapshot cua tuan; cac tuan khac van giu nguyen."""
+def luu_nhieu_tuan(du_lieu):
+    """Thay snapshot cac tuan trong tep; cac tuan khac van giu nguyen."""
     tong = tai_nguyen_vong()
-    tong[tuan.isoformat()] = du_lieu
+    tong.update(du_lieu)
     p = _duong_dan()
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = None
