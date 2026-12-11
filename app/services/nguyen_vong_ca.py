@@ -1,0 +1,137 @@
+"""Doc nguyen vong ca tu Google Sheets; khong ghi vao PHAN_CONG."""
+
+import csv
+import json
+import os
+import re
+import tempfile
+from datetime import date, timedelta
+from hashlib import sha256
+from pathlib import Path
+from unicodedata import normalize
+
+
+def _chuan(v):
+    s = normalize("NFD", str(v or "").strip().lower())
+    return "".join(c for c in s if not ("\u0300" <= c <= "\u036f")).replace("đ", "d")
+
+
+def _doc_hang(tep):
+    tep = Path(tep)
+    if tep.suffix.lower() == ".csv":
+        with tep.open(encoding="utf-8-sig", newline="") as f:
+            return list(csv.reader(f))
+    if tep.suffix.lower() == ".xlsx":
+        try:
+            from openpyxl import load_workbook
+        except ImportError as e:
+            raise ValueError("Hãy cài openpyxl hoặc tải dữ liệu dưới dạng CSV.") from e
+        wb = load_workbook(tep, read_only=True, data_only=True)
+        try:
+            return list(wb.active.values)
+        finally:
+            wb.close()
+    raise ValueError("Chỉ hỗ trợ CSV và XLSX.")
+
+
+def doc_nguyen_vong(tep, danh_muc):
+    """Tra ve (tuan, du lieu, so phan hoi lap); dong cuoi cung duoc uu tien."""
+    rows = _doc_hang(tep)
+    if not rows:
+        raise ValueError("Tệp không có dữ liệu.")
+    headers = [_chuan(x) for x in rows[0]]
+    if headers.count("ma nhan vien") != 1:
+        raise ValueError("Cần đúng một cột Mã nhân viên.")
+    cot_nv = headers.index("ma nhan vien")
+    cot_ngay = {}
+    for i, h in enumerate(headers):
+        m = re.fullmatch(r"ca (\d{4}-\d{2}-\d{2})", h)
+        if m:
+            d = date.fromisoformat(m.group(1))
+            if d in cot_ngay:
+                raise ValueError("Có cột ngày trùng lặp.")
+            cot_ngay[d] = i
+    ngay = sorted(cot_ngay)
+    if len(ngay) != 7 or ngay[0].weekday() != 0 or any(
+        d != ngay[0] + timedelta(days=i) for i, d in enumerate(ngay)
+    ):
+        raise ValueError("Cần đủ 7 cột Ca YYYY-MM-DD của một tuần từ thứ Hai đến Chủ nhật.")
+
+    nv_hop_le = {str(x["MaNV"]).upper(): str(x["MaNV"]) for x in danh_muc["nhan_vien"]}
+    ca_map = {}
+    for ca in danh_muc["ca"]:
+        ten = _chuan(ca["TenCa"]).removeprefix("ca ")
+        if ten in ("sang", "chieu", "dem"):
+            ca_map[ten] = str(ca["MaCa"])
+    if set(ca_map) != {"sang", "chieu", "dem"}:
+        raise ValueError("Danh mục ca phải có ca sáng, chiều và đêm.")
+
+    ket_qua = {}
+    lap = 0
+    for stt, row in enumerate(rows[1:], 2):
+        if not any(str(x or "").strip() for x in row):
+            continue
+        def cell(i):
+            return row[i] if i < len(row) else None
+        ma = str(cell(cot_nv) or "").strip().upper()
+        if ma not in nv_hop_le:
+            raise ValueError(f"Dòng {stt}: mã nhân viên không hợp lệ hoặc không còn làm việc: {ma}")
+        nv = nv_hop_le[ma]
+        lich = {}
+        for d in ngay:
+            v = _chuan(cell(cot_ngay[d]))
+            if v == "khong the lam":
+                lich[d.isoformat()] = []
+                continue
+            ds = [x.strip() for x in re.split(r"[,;+]", v) if x.strip()]
+            if not ds or any(x not in ca_map for x in ds):
+                raise ValueError(f"Dòng {stt}, {d:%d/%m/%Y}: chọn ca hợp lệ hoặc Không thể làm riêng.")
+            lich[d.isoformat()] = sorted({ca_map[x] for x in ds})
+        if nv in ket_qua:
+            lap += 1
+        ket_qua[nv] = lich
+    if not ket_qua:
+        raise ValueError("Tệp chưa có phản hồi.")
+    return ngay[0], ket_qua, lap
+
+
+def _duong_dan():
+    # Du lieu ca nhan chi luu cuc bo, thu muc data da duoc gitignore.
+    db = os.getenv("DB_NAME", "default")
+    khoa = sha256(db.encode("utf-8")).hexdigest()[:16]
+    return Path(__file__).resolve().parents[2] / "data" / "nguyen_vong" / f"{khoa}.json"
+
+
+def tai_nguyen_vong():
+    p = _duong_dan()
+    if not p.exists():
+        return {}
+    with p.open(encoding="utf-8") as f:
+        kq = json.load(f)
+    if not isinstance(kq, dict):
+        raise ValueError("Dữ liệu nguyện vọng cục bộ không hợp lệ.")
+    return kq
+
+
+def luu_tuan(tuan, du_lieu):
+    """Thay snapshot cua tuan; cac tuan khac van giu nguyen."""
+    tong = tai_nguyen_vong()
+    tong[tuan.isoformat()] = du_lieu
+    p = _duong_dan()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=p.parent, delete=False) as f:
+            tmp = Path(f.name)
+            json.dump(tong, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, p)
+    finally:
+        if tmp is not None and tmp.exists():
+            tmp.unlink()
+    return tong
+
+
+def ca_dang_ky(du_lieu, ma_nv, ngay):
+    """None = chua phan hoi; [] = khong the lam; list = ca co the lam."""
+    dau = ngay - timedelta(days=ngay.weekday())
+    return du_lieu.get(dau.isoformat(), {}).get(ma_nv, {}).get(ngay.isoformat())
