@@ -26,6 +26,8 @@ from PyQt6.QtWidgets import (
 )
 
 from app.services.quan_ly_nhan_vien import QuanLyNhanVienService
+from app.services.quan_ly_ca_lam import QuanLyCaLamService
+from app.services.dong_bo_google_forms import dong_bo_nhan_vien
 from app.services.xac_thuc import kiem_tra_mat_khau_moi
 
 
@@ -660,6 +662,12 @@ class GiaoDienQuanLyNhanVien(QWidget):
         hang_nut.addStretch()
         cot.addLayout(hang_nut)
 
+        nut_dong_bo = QPushButton("Đồng bộ nhân viên lên Google Forms")
+        nut_dong_bo.setStyleSheet(STYLE_NUT)
+        nut_dong_bo.setMinimumHeight(34)
+        nut_dong_bo.clicked.connect(self.dong_bo_google_forms)
+        cot.addWidget(nut_dong_bo)
+
         # ===== BẢNG NHÂN VIÊN =====
         self.nhan_tong = QLabel("")
         self.nhan_tong.setStyleSheet(
@@ -710,6 +718,20 @@ class GiaoDienQuanLyNhanVien(QWidget):
         cot.addWidget(
             self.bang, 1
         )
+
+    def dong_bo_google_forms(self):
+        try:
+            ds = QuanLyCaLamService(self.service.nguoi_dung).lay_danh_muc()["nhan_vien"]
+            if QMessageBox.question(
+                self, "Đồng bộ Google Forms",
+                f"Cập nhật họ tên và mã của {len(ds)} nhân viên đang làm việc "
+                "lên biểu mẫu đăng ký? Không gửi thông tin liên hệ hoặc mật khẩu."
+            ) != QMessageBox.StandardButton.Yes:
+                return
+            dem = dong_bo_nhan_vien(ds)
+            QMessageBox.information(self, "Thành công", f"Đã đồng bộ {dem} nhân viên.")
+        except Exception as e:
+            QMessageBox.warning(self, "Không đồng bộ được", str(e))
 
     def tai_du_lieu(self):
         try:
