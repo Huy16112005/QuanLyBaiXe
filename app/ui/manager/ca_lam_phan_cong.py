@@ -340,7 +340,6 @@ class LichThangPhanCong(QWidget):
         hang = QHBoxLayout()
         hang.addWidget(QLabel("Xem theo:"))
         self.o_che_do = QComboBox()
-        self.o_che_do.addItem("Tất cả vị trí", "tat_ca")
         self.o_che_do.addItem("Vị trí", "vi_tri")
         self.o_che_do.addItem("Nhân viên", "nhan_vien")
         hang.addWidget(self.o_che_do)
@@ -485,6 +484,8 @@ class LichThangPhanCong(QWidget):
         ):
             o.blockSignals(True)
             o.clear()
+            if o is self.o_vt and self.theo_vi_tri():
+                o.addItem("Tất cả", "__all__")
             for d in ds:
                 nhan = d[ten]
                 if khoa == "MaNV":
@@ -502,18 +503,29 @@ class LichThangPhanCong(QWidget):
         self.tai_lai_lich()
 
     def tat_ca_vi_tri(self):
-        return self.o_che_do.currentData() == "tat_ca"
+        return self.theo_vi_tri() and self.o_vt.currentData() == "__all__"
 
     def theo_vi_tri(self):
         return self.o_che_do.currentData() == "vi_tri"
 
     def doi_che_do(self, *_):
         self.da_chon.clear()
-        theo_nv = not self.theo_vi_tri() and not self.tat_ca_vi_tri()
+        theo_nv = not self.theo_vi_tri()
         self.nhan_nv.setVisible(theo_nv)
         self.o_nv.setVisible(theo_nv)
-        self.nhan_vt.setVisible(not self.tat_ca_vi_tri())
-        self.o_vt.setVisible(not self.tat_ca_vi_tri())
+        self.nhan_vt.setVisible(True)
+        self.o_vt.setVisible(True)
+        # "Tat ca" la bo loc vi tri, khong phai che do xem.
+        # Khi xep thu cong theo nhan vien phai chon vi tri cu the.
+        self.o_vt.blockSignals(True)
+        i = self.o_vt.findData("__all__")
+        if theo_nv:
+            if i >= 0:
+                self.o_vt.removeItem(i)
+        elif i < 0:
+            self.o_vt.insertItem(0, "Tất cả", "__all__")
+            self.o_vt.setCurrentIndex(0)
+        self.o_vt.blockSignals(False)
         self.ve_lich()
 
     def doi_vi_tri(self, *_):
@@ -597,6 +609,7 @@ class LichThangPhanCong(QWidget):
             self.thang = tuan.replace(day=1)
             self.o_che_do.setCurrentIndex(0)
             self.cap_nhat_danh_muc(danh_muc)
+            self.o_vt.setCurrentIndex(self.o_vt.findData("__all__"))
             self.ve_lich()
         except Exception as e:
             QMessageBox.warning(self, "Không đề xuất được", str(e) + "\nNguyện vọng đã lưu vẫn còn; có thể chọn Đề xuất lại.")
@@ -1037,8 +1050,8 @@ class LichThangPhanCong(QWidget):
         )
         self.nut_luu.setText(f"Lưu phân công ({len(self.da_chon)} ca)")
         self.nut_luu.setEnabled(bool(
-            self.da_tai and self.da_chon and self.o_nv.currentData()
-            and self.o_vt.currentData()
+            not self.theo_vi_tri() and self.da_tai and self.da_chon and self.o_nv.currentData()
+            and self.o_vt.currentData() and self.o_vt.currentData() != "__all__"
         ))
 
     def luu(self):
