@@ -463,6 +463,59 @@ class QuanLyCaLamService:
                 "Nhân viên đã đủ 6 ca trong tuần."
             )
 
+    def lay_lich_nhan_vien(self, ma_nv, tu_ngay, den_ngay):
+        """Lich cua mot nhan vien, gom ca sat bien thang de kiem tra nghi."""
+        if tu_ngay > den_ngay or (den_ngay - tu_ngay).days > 62:
+            raise LoiQuanLyCaLam("Khoảng ngày không hợp lệ.")
+        with SessionLocal() as session:
+            self._quyen(session)
+            dong = session.execute(text("""
+                SELECT pc."Ngay", pc."MaCa", pc."MaViTri",
+                       ca."GioBatDau", ca."GioKetThuc",
+                       vt."TenViTri"
+                FROM "PHAN_CONG" pc
+                JOIN "CA_LAM" ca ON ca."MaCa" = pc."MaCa"
+                JOIN "VI_TRI" vt ON vt."MaViTri" = pc."MaViTri"
+                WHERE pc."MaNV" = :nv
+                  AND pc."Ngay" BETWEEN :tu AND :den
+                ORDER BY pc."Ngay", ca."GioBatDau"
+            """), {"nv": ma_nv, "tu": tu_ngay, "den": den_ngay}).mappings().all()
+            hien_tai = self._hien_tai(session)
+        return {"lich": [dict(x) for x in dong], "hien_tai": hien_tai}
+
+    def them_nhieu(self, ma_nv, ma_vi_tri, cac_ca):
+        """Luu ca loat hoac rollback toan bo neu co bat ky ca nao sai."""
+        cac_ca = list(cac_ca)
+        if not cac_ca or len(cac_ca) > 31:
+            raise LoiQuanLyCaLam("Chọn từ 1 đến 31 ca mỗi lần.")
+        if len({ngay for ngay, _ in cac_ca}) != len(cac_ca):
+            raise LoiQuanLyCaLam("Chỉ được phân công một ca mỗi ngày.")
+        try:
+            with SessionLocal.begin() as session:
+                self._quyen(session)
+                self._khoa_nhan_vien(session, ma_nv)
+                self._kiem_tra_vi_tri(session, ma_vi_tri)
+                for ngay, ma_ca in sorted(cac_ca):
+                    try:
+                        self._kiem_tra_lich(session, ma_nv, ma_ca, ngay)
+                    except LoiQuanLyCaLam as exc:
+                        raise LoiQuanLyCaLam(
+                            f"{ngay:%d/%m/%Y}: {exc}"
+                        ) from exc
+                    session.execute(text("""
+                        INSERT INTO "PHAN_CONG" (
+                            "MaNV", "MaCa", "Ngay", "MaViTri"
+                        ) VALUES (:nv, :ca, :ngay, :vt)
+                    """), {
+                        "nv": ma_nv, "ca": ma_ca,
+                        "ngay": ngay, "vt": ma_vi_tri,
+                    })
+            return len(cac_ca)
+        except IntegrityError as exc:
+            raise LoiQuanLyCaLam(
+                "Phân công bị trùng hoặc không hợp lệ. Chưa lưu ca nào."
+            ) from exc
+
     # ==========================================
     # THÊM PHÂN CÔNG
     # ==========================================
