@@ -644,14 +644,13 @@ class LichThangPhanCong(QWidget):
         cot = QVBoxLayout(dlg)
         nhan = QLabel()
         cot.addWidget(nhan)
-        bang = QTableWidget(0, 4)
-        bang.setHorizontalHeaderLabels(["Vị trí làm việc", "Nhân viên", "Trạng thái", "Thao tác"])
+        bang = QTableWidget(0, 3)
+        bang.setHorizontalHeaderLabels(["Vị trí làm việc", "Nhân viên", "Thao tác"])
         bang.verticalHeader().hide()
         bang.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         for i in (0, 1):
             bang.horizontalHeader().setSectionResizeMode(i, QHeaderView.ResizeMode.Stretch)
-        for i in (2, 3):
-            bang.horizontalHeader().setSectionResizeMode(i, QHeaderView.ResizeMode.ResizeToContents)
+        bang.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         bang.setMinimumHeight(365)
         cot.addWidget(bang)
 
@@ -669,11 +668,12 @@ class LichThangPhanCong(QWidget):
                 bang.insertRow(i)
                 bang.setItem(i, 0, o_bang(vt["TenViTri"]))
                 ten = " / ".join(f'{x["HoTen"]} ({x["MaNV"]})' for x in cu) if cu else f'{self._ten_nv(nv)} ({nv})' if nv else "—"
-                bang.setItem(i, 1, o_bang(ten))
+                o_nv = o_bang(ten)
+                bang.setItem(i, 1, o_nv)
                 trang_thai = "✓ Đã lưu" if cu else "★ Đề xuất" if nv else "Thiếu nhân viên"
                 if len(cu) > 1:
                     trang_thai = "Trùng vị trí"
-                bang.setItem(i, 2, o_bang(trang_thai))
+                o_nv.setToolTip(trang_thai)
                 if cu and not self.de_xuat_rows and datetime.combine(ngay, ca["GioBatDau"]) > self.hien_tai:
                     w = QWidget()
                     hang = QHBoxLayout(w)
@@ -689,15 +689,15 @@ class LichThangPhanCong(QWidget):
                         n = nut("Xóa" if len(cu) == 1 else "Xóa " + str(ban_ghi["MaNV"]), nguy_hiem=True)
                         n.clicked.connect(lambda checked=False, x=ban_ghi: xoa_nv(x))
                         hang.addWidget(n)
-                    bang.setCellWidget(i, 3, w)
+                    bang.setCellWidget(i, 2, w)
                 elif row and not cu and not row["DaBatDau"]:
                     n = nut("Điều chỉnh" if nv else "Chọn người")
                     n.clicked.connect(lambda checked=False, x=row: sua(x))
-                    bang.setCellWidget(i, 3, n)
+                    bang.setCellWidget(i, 2, n)
                 elif not cu and not self.de_xuat_rows and datetime.combine(ngay, ca["GioBatDau"]) > self.hien_tai:
                     n = nut("Thêm")
                     n.clicked.connect(lambda checked=False, v=ma_vt: them(v))
-                    bang.setCellWidget(i, 3, n)
+                    bang.setCellWidget(i, 2, n)
                 bang.setRowHeight(i, 40)
             nhan.setText(f'{ngay:%d/%m/%Y} | {ca["TenCa"]} | Đủ {du}/{tong} vị trí | Thiếu {tong-du}')
 
