@@ -53,9 +53,10 @@ def doc_nguyen_vong(tep, danh_muc):
     if not rows:
         raise ValueError("Tệp không có dữ liệu.")
     headers = [_chuan(x) for x in rows[0]]
-    if headers.count("ma nhan vien") != 1:
-        raise ValueError("Cần đúng một cột Mã nhân viên.")
-    cot_nv = headers.index("ma nhan vien")
+    cot_nv_ds = [i for i, h in enumerate(headers) if h in ("ma nhan vien", "nhan vien")]
+    if len(cot_nv_ds) != 1:
+        raise ValueError("Cần đúng một cột Nhân viên hoặc Mã nhân viên.")
+    cot_nv = cot_nv_ds[0]
     thu = ["thu hai", "thu ba", "thu tu", "thu nam", "thu sau", "thu bay", "chu nhat"]
     form_chung = "tuan bat dau" in headers
     if form_chung:
@@ -97,8 +98,14 @@ def doc_nguyen_vong(tep, danh_muc):
         def cell(i):
             return row[i] if i < len(row) else None
         ma = str(cell(cot_nv) or "").strip().upper()
+        m = re.fullmatch(r".+\s+[–—-]\s+(NV\d+)", ma)
+        if m:
+            ma = m.group(1)
         if ma not in nv_hop_le:
-            raise ValueError(f"Dòng {stt}: mã nhân viên không hợp lệ hoặc không còn làm việc: {ma}")
+            # Phan hoi cu cua nguoi da nghi viec khong duoc dung de xep lich.
+            if re.fullmatch(r"NV\d+", ma):
+                continue
+            raise ValueError(f"Dòng {stt}: mã nhân viên không hợp lệ: {ma}")
         nv = nv_hop_le[ma]
         try:
             tuan = _ngay_tuan(cell(cot_tuan)) if form_chung else tuan_co_dinh
