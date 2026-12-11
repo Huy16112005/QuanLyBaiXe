@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (
     QDialog,
     QFormLayout,
     QFrame,
+    QFileDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -25,6 +26,10 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
     QGridLayout,
+)
+
+from app.services.nguyen_vong_ca import (
+    doc_nguyen_vong, tai_nguyen_vong, luu_tuan, ca_dang_ky,
 )
 
 from app.services.quan_ly_ca_lam import (
@@ -317,7 +322,9 @@ class LichThangPhanCong(QWidget):
         self.da_luu = []
         self.hien_tai = datetime.now()
         self.da_tai = False
+        self.nguyen_vong = {}
         self.tao_giao_dien()
+        self.tai_nguyen_vong_cuc_bo()
 
     def tao_giao_dien(self):
         cot = QVBoxLayout(self)
@@ -334,6 +341,15 @@ class LichThangPhanCong(QWidget):
         self.o_vt.setMinimumHeight(33)
         hang.addWidget(self.o_vt, 1)
         cot.addLayout(hang)
+
+        hang_nv = QHBoxLayout()
+        nhap = nut("Nhập nguyện vọng CSV / Excel")
+        nhap.clicked.connect(self.nhap_nguyen_vong)
+        hang_nv.addWidget(nhap)
+        self.nhan_nguyen_vong = QLabel()
+        self.nhan_nguyen_vong.setWordWrap(True)
+        hang_nv.addWidget(self.nhan_nguyen_vong, 1)
+        cot.addLayout(hang_nv)
 
         dieu_huong = QHBoxLayout()
         truoc = nut("‹ Tháng trước")
@@ -359,7 +375,7 @@ class LichThangPhanCong(QWidget):
 
         chu_thich = QLabel(
             "Xanh lá: sáng   |   Xanh dương: chiều   |   Tím: đêm"
-            "   |   ✓ Đã lưu   |   Xám: chưa chọn / không khả dụng"
+            "   |   ✓ Đã lưu   |   Viền màu: có đăng ký   |   ×: không thể làm"
         )
         chu_thich.setWordWrap(True)
         chu_thich.setStyleSheet("color: #52697C;")
@@ -392,6 +408,40 @@ class LichThangPhanCong(QWidget):
         self.o_nv.currentIndexChanged.connect(self.doi_nhan_vien)
         self.o_vt.currentIndexChanged.connect(self.ve_lich)
         self.ve_lich()
+
+    def tai_nguyen_vong_cuc_bo(self):
+        try:
+            self.nguyen_vong = tai_nguyen_vong()
+        except Exception as e:
+            QMessageBox.warning(self, "Không tải được nguyện vọng", str(e))
+        self.ve_lich()
+
+    def nhap_nguyen_vong(self):
+        tep, _ = QFileDialog.getOpenFileName(
+            self, "Chọn bảng phản hồi", "", "Bảng dữ liệu (*.csv *.xlsx)"
+        )
+        if not tep:
+            return
+        try:
+            tuan, du_lieu, lap = doc_nguyen_vong(tep, self.danh_muc)
+            tat_ca = {x["MaNV"] for x in self.danh_muc["nhan_vien"]}
+            thieu = sorted(tat_ca - set(du_lieu))
+            cuoi = tuan + timedelta(days=6)
+            noi_dung = (
+                f"Tuần {tuan:%d/%m/%Y} – {cuoi:%d/%m/%Y}\n"
+                f"Đã đăng ký: {len(du_lieu)}/{len(tat_ca)} nhân viên.\n"
+                f"Phản hồi lặp (giữ dòng cuối): {lap}.\n"
+                f"Chưa đăng ký: {', '.join(thieu) if thieu else 'Không có'}.\n\n"
+                "Lưu và thay thế dữ liệu nguyện vọng của tuần này? "
+                "Không thay đổi lịch phân công chính thức."
+            )
+            if QMessageBox.question(self, "Xác nhận nhập", noi_dung) != QMessageBox.StandardButton.Yes:
+                return
+            self.nguyen_vong = luu_tuan(tuan, du_lieu)
+            self.ve_lich()
+            QMessageBox.information(self, "Thành công", "Đã nhập nguyện vọng. Chưa tạo phân công.")
+        except Exception as e:
+            QMessageBox.warning(self, "Không nhập được nguyện vọng", str(e))
 
     def cap_nhat_danh_muc(self, danh_muc):
         nv_cu = self.o_nv.currentData()
@@ -550,7 +600,10 @@ class LichThangPhanCong(QWidget):
                         cu = da_luu.get((ngay, ma_ca))
                         chon = self.da_chon.get(ngay) == ma_ca
                         ly_do = self._ly_do(ngay, ca, True)
-                        b = QPushButton(f"✓ {ten}" if cu else ten)
+                        dk = ca_dang_ky(self.nguyen_vong, self.o_nv.currentData(), ngay)
+                        co_dk = dk is not None and str(ma_ca) in dk
+                        khong_dk = dk is not None and not co_dk
+                        b = QPushButton(f"✓ {ten}" if cu else f"× {ten}" if khong_dk else ten)
                         b.setMinimumHeight(24)
                         b.setMaximumHeight(30)
                         b.setEnabled(bool(chon or (not cu and not ly_do)))
@@ -560,11 +613,14 @@ class LichThangPhanCong(QWidget):
                             b.setToolTip(ly_do)
                         else:
                             b.setToolTip(f'{ca["GioBatDau"]:%H:%M} – {ca["GioKetThuc"]:%H:%M}')
+                        if dk is not None:
+                            b.setToolTip(b.toolTip() + (" – Nhân viên có thể làm" if co_dk else " – Nhân viên không đăng ký ca này"))
+                        vien_ca = f"1px solid {chu}" if co_dk else "0"
                         bg = mau if cu or chon else "#F1F3F5"
                         fg = chu if cu or chon else "#52697C"
                         b.setStyleSheet(
                             f"QPushButton {{background: {bg}; color: {fg}; "
-                            "border: 0; border-radius: 4px; font-size: 12px; padding: 2px;}"
+                            f"border: {vien_ca}; border-radius: 4px; font-size: 12px; padding: 2px;}}"
                             "QPushButton:hover {border: 1px solid #008A95;}"
                             f"QPushButton:disabled {{background: {bg}; color: {fg if cu else '#A4AFB5'};}}"
                         )
@@ -573,6 +629,11 @@ class LichThangPhanCong(QWidget):
                 else:
                     bo.addStretch()
                 self.luoi.addWidget(khung, hang, cot)
+        ma_nv = self.o_nv.currentData()
+        so_tuan = sum(ma_nv in ds for ds in self.nguyen_vong.values())
+        self.nhan_nguyen_vong.setText(
+            f"Nhân viên đã có phản hồi ở {so_tuan} tuần (dữ liệu cục bộ)."
+        )
         gio = 0
         for ngay, ma_ca in self.da_chon.items():
             ca = next((x for x in self.danh_muc["ca"] if x["MaCa"] == ma_ca), None)
@@ -591,6 +652,17 @@ class LichThangPhanCong(QWidget):
 
     def luu(self):
         if not self.da_chon:
+            return
+        ngoai_dk = []
+        for ngay, ma_ca in self.da_chon.items():
+            dk = ca_dang_ky(self.nguyen_vong, self.o_nv.currentData(), ngay)
+            if dk is not None and str(ma_ca) not in dk:
+                ngoai_dk.append(ngay.strftime("%d/%m/%Y"))
+        if ngoai_dk and QMessageBox.question(
+            self, "Ngoài nguyện vọng",
+            "Các ngày ngoài nguyện vọng: " + ", ".join(ngoai_dk) +
+            ". Vẫn lưu phân công?"
+        ) != QMessageBox.StandardButton.Yes:
             return
         try:
             dem = self.service.them_nhieu(
