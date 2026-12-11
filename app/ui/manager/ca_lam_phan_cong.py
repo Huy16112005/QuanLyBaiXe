@@ -15,11 +15,13 @@ from PyQt6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QTabWidget,
     QTableWidget,
     QTableWidgetItem,
@@ -28,6 +30,7 @@ from PyQt6.QtWidgets import (
     QGridLayout,
 )
 
+from app.services.de_xuat_lich import de_xuat, _khoang, _xung_dot
 from app.services.nguyen_vong_ca import (
     doc_nguyen_vong, tai_nguyen_vong, luu_nhieu_tuan, ca_dang_ky,
 )
@@ -323,6 +326,10 @@ class LichThangPhanCong(QWidget):
         self.hien_tai = datetime.now()
         self.da_tai = False
         self.nguyen_vong = {}
+        self.lich_chung = []
+        self.de_xuat_rows = []
+        self.tuan_de_xuat = None
+        self.toi_uu = False
         self.tao_giao_dien()
         self.tai_nguyen_vong_cuc_bo()
 
@@ -332,7 +339,13 @@ class LichThangPhanCong(QWidget):
         cot.setSpacing(10)
 
         hang = QHBoxLayout()
-        hang.addWidget(QLabel("Nhân viên:"))
+        hang.addWidget(QLabel("Xem theo:"))
+        self.o_che_do = QComboBox()
+        self.o_che_do.addItem("Vị trí", "vi_tri")
+        self.o_che_do.addItem("Nhân viên", "nhan_vien")
+        hang.addWidget(self.o_che_do)
+        self.nhan_nv = QLabel("Nhân viên:")
+        hang.addWidget(self.nhan_nv)
         self.o_nv = QComboBox()
         self.o_nv.setMinimumHeight(33)
         hang.addWidget(self.o_nv, 1)
@@ -346,6 +359,9 @@ class LichThangPhanCong(QWidget):
         nhap = nut("Nhập nguyện vọng CSV / Excel")
         nhap.clicked.connect(self.nhap_nguyen_vong)
         hang_nv.addWidget(nhap)
+        self.nut_de_xuat = nut("Tự động đề xuất lịch", chinh=True)
+        self.nut_de_xuat.clicked.connect(self.tao_de_xuat)
+        hang_nv.addWidget(self.nut_de_xuat)
         self.nhan_nguyen_vong = QLabel()
         self.nhan_nguyen_vong.setWordWrap(True)
         hang_nv.addWidget(self.nhan_nguyen_vong, 1)
@@ -375,7 +391,8 @@ class LichThangPhanCong(QWidget):
 
         chu_thich = QLabel(
             "Xanh lá: sáng   |   Xanh dương: chiều   |   Tím: đêm"
-            "   |   ✓ Đã lưu   |   Viền màu: có đăng ký   |   ×: không thể làm"
+            "   |   ✓ Đã lưu   |   ★ Đề xuất   |   Viền đỏ: còn thiếu (tuần đề xuất)"
+            "   |   Xám: chưa phân công"
         )
         chu_thich.setWordWrap(True)
         chu_thich.setStyleSheet("color: #52697C;")
@@ -396,9 +413,9 @@ class LichThangPhanCong(QWidget):
         self.nhan_tong = QLabel()
         self.nhan_tong.setWordWrap(True)
         duoi.addWidget(self.nhan_tong, 1)
-        bo = nut("Bỏ chọn")
-        bo.clicked.connect(self.bo_chon)
-        duoi.addWidget(bo)
+        self.nut_bo = nut("Bỏ chọn")
+        self.nut_bo.clicked.connect(self.bo_chon)
+        duoi.addWidget(self.nut_bo)
         self.nut_luu = nut("Lưu phân công", chinh=True)
         self.nut_luu.clicked.connect(self.luu)
         duoi.addWidget(self.nut_luu)
@@ -406,8 +423,9 @@ class LichThangPhanCong(QWidget):
         cot.addStretch()
 
         self.o_nv.currentIndexChanged.connect(self.doi_nhan_vien)
-        self.o_vt.currentIndexChanged.connect(self.ve_lich)
-        self.ve_lich()
+        self.o_vt.currentIndexChanged.connect(self.doi_vi_tri)
+        self.o_che_do.currentIndexChanged.connect(self.doi_che_do)
+        self.doi_che_do()
 
     def tai_nguyen_vong_cuc_bo(self):
         try:
@@ -417,6 +435,9 @@ class LichThangPhanCong(QWidget):
         self.ve_lich()
 
     def nhap_nguyen_vong(self):
+        if self.de_xuat_rows:
+            QMessageBox.information(self, "Lịch nháp", "Hãy lưu hoặc hủy đề xuất trước khi nhập dữ liệu mới.")
+            return
         tep, _ = QFileDialog.getOpenFileName(
             self, "Chọn bảng phản hồi", "", "Bảng dữ liệu (*.csv *.xlsx)"
         )
@@ -474,9 +495,22 @@ class LichThangPhanCong(QWidget):
             self.da_chon.clear()
         self.tai_lai_lich()
 
+    def theo_vi_tri(self):
+        return self.o_che_do.currentData() == "vi_tri"
+
+    def doi_che_do(self, *_):
+        self.da_chon.clear()
+        self.nhan_nv.setVisible(not self.theo_vi_tri())
+        self.o_nv.setVisible(not self.theo_vi_tri())
+        self.ve_lich()
+
+    def doi_vi_tri(self, *_):
+        self.da_chon.clear()
+        self.ve_lich()
+
     def doi_nhan_vien(self, *_):
         self.da_chon.clear()
-        self.tai_lai_lich()
+        self.ve_lich()
 
     def doi_thang(self, buoc):
         thang_moi = ngay_qt(self.thang).addMonths(buoc).toPyDate()
@@ -501,24 +535,123 @@ class LichThangPhanCong(QWidget):
 
     def tai_lai_lich(self):
         self.da_tai = False
+        self.lich_chung = []
         self.da_luu = []
         self.nhan_loi.clear()
-        ma_nv = self.o_nv.currentData()
-        if ma_nv:
-            try:
-                cuoi = self.thang.replace(
-                    day=calendar.monthrange(self.thang.year, self.thang.month)[1]
-                )
-                kq = self.service.lay_lich_nhan_vien(
-                    ma_nv, self.thang - timedelta(days=7),
-                    cuoi + timedelta(days=7)
-                )
-                self.da_luu = kq["lich"]
-                self.hien_tai = kq["hien_tai"]
-                self.da_tai = True
-            except Exception as e:
-                self.nhan_loi.setText(f"Không tải được lịch: {e}")
+        try:
+            cuoi = self.thang.replace(day=calendar.monthrange(self.thang.year, self.thang.month)[1])
+            kq = self.service.lay_lich_khoang(
+                self.thang - timedelta(days=7), cuoi + timedelta(days=7)
+            )
+            self.lich_chung = kq["lich"]
+            self.hien_tai = kq["hien_tai"]
+            self.da_tai = True
+        except Exception as e:
+            self.nhan_loi.setText(f"Không tải được lịch: {e}")
         self.ve_lich()
+
+    def tao_de_xuat(self):
+        if self.da_chon:
+            QMessageBox.information(self, "Ca chưa lưu", "Hãy lưu hoặc bỏ chọn các ca thủ công trước.")
+            return
+        if self.de_xuat_rows:
+            QMessageBox.information(self, "Lịch nháp", "Hãy lưu hoặc hủy đề xuất hiện tại trước.")
+            return
+        cac_tuan = sorted(self.nguyen_vong)
+        if not cac_tuan:
+            QMessageBox.information(self, "Chưa có nguyện vọng", "Hãy nhập nguyện vọng trước.")
+            return
+        hom_nay = self.hien_tai.date()
+        cac_tuan = [t for t in cac_tuan if date.fromisoformat(t) + timedelta(days=6) >= hom_nay]
+        if not cac_tuan:
+            QMessageBox.information(self, "Không có tuần phù hợp", "Nguyện vọng đã nhập đều thuộc tuần đã qua.")
+            return
+        nhan = [f"{date.fromisoformat(t):%d/%m/%Y} – {date.fromisoformat(t)+timedelta(days=6):%d/%m/%Y}" for t in cac_tuan]
+        chon, ok = QInputDialog.getItem(self, "Chọn tuần", "Tuần cần đề xuất:", nhan, 0, False)
+        if not ok:
+            return
+        tuan = date.fromisoformat(cac_tuan[nhan.index(chon)])
+        try:
+            danh_muc = self.service.lay_danh_muc()
+            kq = self.service.lay_lich_khoang(tuan-timedelta(days=7), tuan+timedelta(days=13))
+            rows, toi_uu = de_xuat(tuan, danh_muc, kq["lich"], kq["hien_tai"], self.nguyen_vong)
+            self.de_xuat_rows = rows
+            self.tuan_de_xuat = tuan
+            self.toi_uu = toi_uu
+            self.lich_de_xuat_goc = kq["lich"]
+            self.thang = tuan.replace(day=1)
+            self.o_che_do.setCurrentIndex(0)
+            self.cap_nhat_danh_muc(danh_muc)
+            self.ve_lich()
+        except Exception as e:
+            QMessageBox.warning(self, "Không đề xuất được", str(e))
+
+    def _ten_nv(self, ma):
+        for x in self.danh_muc["nhan_vien"] + self.lich_chung:
+            if x.get("MaNV") == ma:
+                return x.get("HoTen") or str(ma)
+        return str(ma)
+
+    def _hop_le_nhap(self, row, nv):
+        ngay, ca = row["Ngay"], row["MaCa"]
+        cas = {c["MaCa"]: c for c in self.danh_muc["ca"]}
+        if nv not in row.get("UngVien", []):
+            return False
+        lich = [x for x in self.lich_de_xuat_goc if x["MaNV"] == nv]
+        for x in self.de_xuat_rows:
+            if x is not row and not x["DaLuu"] and x["MaNV"] == nv:
+                lich.append({**cas[x["MaCa"]], "Ngay": x["Ngay"]})
+        if sum(self.tuan_de_xuat <= x["Ngay"] <= self.tuan_de_xuat+timedelta(days=6) for x in lich) >= 6:
+            return False
+        return not any(x["Ngay"] == ngay or _xung_dot(_khoang(ngay, cas[ca]), _khoang(x["Ngay"], x)) for x in lich)
+
+    def sua_de_xuat(self, row):
+        if row["DaLuu"] or row["DaBatDau"]:
+            return
+        ds = [nv for nv in row["UngVien"] if self._hop_le_nhap(row, nv)]
+        nhan = ["Chưa phân công"] + [f"{self._ten_nv(nv)} – {nv}" for nv in ds]
+        i = ds.index(row["MaNV"])+1 if row["MaNV"] in ds else 0
+        chon, ok = QInputDialog.getItem(self, "Điều chỉnh lịch đề xuất", "Chọn nhân viên đủ điều kiện:", nhan, i, False)
+        if ok:
+            j = nhan.index(chon)
+            row["MaNV"] = ds[j-1] if j else None
+            self.toi_uu = False
+            self.ve_lich()
+
+    def chon_o_vi_tri(self, ngay, ma_ca):
+        vt = self.o_vt.currentData()
+        row = next((x for x in self.de_xuat_rows if (x["Ngay"], x["MaCa"], x["MaViTri"]) == (ngay, ma_ca, vt)), None)
+        if row:
+            self.sua_de_xuat(row)
+            return
+        if self.de_xuat_rows:
+            QMessageBox.information(self, "Lịch nháp", "Hãy lưu hoặc hủy đề xuất trước khi phân công ngoài tuần.")
+            return
+        ds_cu = [x for x in self.lich_chung if (x["Ngay"], x["MaCa"], x["MaViTri"]) == (ngay, ma_ca, vt)]
+        if ds_cu:
+            QMessageBox.information(self, "Phân công đã lưu", "Sửa hoặc xóa lịch đã lưu tại tab Chi tiết theo ngày.")
+            return
+        dlg = HopThoaiPhanCong(self.service, self.danh_muc, ngay, ma_ca, vt, khoa_ngay_ca=True, parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.tai_lai_lich()
+
+    def luu_toan_bo(self):
+        rows = [x for x in self.de_xuat_rows if not x["DaLuu"] and x["MaNV"]]
+        thieu = sum(not x["MaNV"] for x in self.de_xuat_rows)
+        if not rows:
+            return
+        if QMessageBox.question(self, "Xác nhận lịch", f"Lưu {len(rows)} ca mới? Còn {thieu} vị trí trống. Lịch đã lưu không bị thay đổi.") != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            dem = self.service.luu_de_xuat(self.tuan_de_xuat, rows)
+        except Exception as e:
+            QMessageBox.warning(self, "Không lưu được lịch", str(e))
+            self.tai_lai_lich()
+            return
+        self.de_xuat_rows = []
+        self.tuan_de_xuat = None
+        self.tai_lai_lich()
+        QMessageBox.information(self, "Thành công", f"Đã lưu {dem} ca.")
 
     def _ly_do(self, ngay, ca, bo_qua_ngay=False):
         if not self.da_tai:
@@ -548,6 +681,11 @@ class LichThangPhanCong(QWidget):
         return ""
 
     def chon_ca(self, ngay, ma_ca):
+        if self.de_xuat_rows:
+            row = next((x for x in self.de_xuat_rows if x["Ngay"] == ngay and x["MaCa"] == ma_ca and x["MaNV"] == self.o_nv.currentData() and not x["DaLuu"]), None)
+            if row:
+                self.sua_de_xuat(row)
+            return
         if self.da_chon.get(ngay) == ma_ca:
             del self.da_chon[ngay]
         else:
@@ -560,6 +698,11 @@ class LichThangPhanCong(QWidget):
         self.ve_lich()
 
     def bo_chon(self):
+        if self.de_xuat_rows:
+            if QMessageBox.question(self, "Hủy đề xuất", "Bỏ toàn bộ lịch nháp chưa lưu?") != QMessageBox.StandardButton.Yes:
+                return
+            self.de_xuat_rows = []
+            self.tuan_de_xuat = None
         self.da_chon.clear()
         self.ve_lich()
 
@@ -576,7 +719,19 @@ class LichThangPhanCong(QWidget):
             nhan.setStyleSheet("background: #E8EDF1; padding: 6px; font-weight: 600;")
             self.luoi.addWidget(nhan, 0, i)
 
-        da_luu = {(x["Ngay"], x["MaCa"]): x for x in self.da_luu}
+        ma_nv = self.o_nv.currentData()
+        ma_vt = self.o_vt.currentData()
+        self.da_luu = [x for x in self.lich_chung if x["MaNV"] == ma_nv]
+        da_luu = {}
+        for x in self.lich_chung:
+            if (self.theo_vi_tri() and x["MaViTri"] == ma_vt) or (not self.theo_vi_tri() and x["MaNV"] == ma_nv):
+                da_luu.setdefault((x["Ngay"], x["MaCa"]), []).append(x)
+        nhap = {}
+        for x in self.de_xuat_rows:
+            if x["DaLuu"]:
+                continue
+            if (self.theo_vi_tri() and x["MaViTri"] == ma_vt) or (not self.theo_vi_tri() and x["MaNV"] == ma_nv):
+                nhap[(x["Ngay"], x["MaCa"])] = x
         tuan = calendar.Calendar(firstweekday=0).monthdatescalendar(
             self.thang.year, self.thang.month
         )
@@ -602,34 +757,57 @@ class LichThangPhanCong(QWidget):
                         ma_ca = ca["MaCa"]
                         mau, chu = self.MAU_CA[i % len(self.MAU_CA)]
                         ten = ca["TenCa"].replace("Ca ", "", 1)
-                        cu = da_luu.get((ngay, ma_ca))
-                        chon = self.da_chon.get(ngay) == ma_ca
-                        ly_do = self._ly_do(ngay, ca, True)
-                        dk = ca_dang_ky(self.nguyen_vong, self.o_nv.currentData(), ngay)
+                        cu = da_luu.get((ngay, ma_ca), [])
+                        row = nhap.get((ngay, ma_ca))
+                        de_xuat_nv = row["MaNV"] if row else None
+                        chon = not self.theo_vi_tri() and self.da_chon.get(ngay) == ma_ca
+                        ly_do = self._ly_do(ngay, ca, True) if not self.theo_vi_tri() else ""
+                        dk = ca_dang_ky(self.nguyen_vong, ma_nv, ngay) if not self.theo_vi_tri() else None
                         co_dk = dk is not None and str(ma_ca) in dk
-                        khong_dk = dk is not None and not co_dk
-                        b = QPushButton(f"✓ {ten}" if cu else f"× {ten}" if khong_dk else ten)
-                        b.setMinimumHeight(24)
-                        b.setMaximumHeight(30)
-                        b.setEnabled(bool(chon or (not cu and not ly_do)))
                         if cu:
-                            b.setToolTip(f'Đã lưu: {cu["TenViTri"]}')
-                        elif ly_do:
-                            b.setToolTip(ly_do)
+                            noi_dung = "✓ " + " / ".join(x["HoTen"] for x in cu)
+                        elif de_xuat_nv:
+                            noi_dung = "★ " + self._ten_nv(de_xuat_nv)
+                        elif chon:
+                            noi_dung = self._ten_nv(ma_nv)
                         else:
-                            b.setToolTip(f'{ca["GioBatDau"]:%H:%M} – {ca["GioKetThuc"]:%H:%M}')
+                            noi_dung = ten
+                        b = QPushButton(noi_dung)
+                        b.setMinimumHeight(36)
+                        b.setMaximumHeight(42)
+                        b.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+                        gio_ca = f'{ca["GioBatDau"]:%H:%M} – {ca["GioKetThuc"]:%H:%M}'
+                        chi_tiet = [f'{ca["TenCa"]} ({gio_ca})']
+                        if cu:
+                            chi_tiet += [f'Đã lưu: {x["HoTen"]} – {x["MaNV"]} – {x["TenViTri"]}' for x in cu]
+                        elif de_xuat_nv:
+                            vt_ten = next((v["TenViTri"] for v in self.danh_muc["vi_tri"] if v["MaViTri"] == row["MaViTri"]), "")
+                            chi_tiet.append(f'Đề xuất: {self._ten_nv(de_xuat_nv)} – {de_xuat_nv} – {vt_ten}')
+                        elif row:
+                            chi_tiet.append("Còn thiếu nhân viên")
+                        elif ly_do:
+                            chi_tiet.append(ly_do)
                         if dk is not None:
-                            b.setToolTip(b.toolTip() + (" – Nhân viên có thể làm" if co_dk else " – Nhân viên không đăng ký ca này"))
-                        vien_ca = f"1px solid {chu}" if co_dk else "0"
-                        bg = mau if cu or chon else "#F1F3F5"
-                        fg = chu if cu or chon else "#52697C"
+                            chi_tiet.append("Có đăng ký" if co_dk else "Không đăng ký ca này")
+                        b.setToolTip("\n".join(chi_tiet))
+                        co_nguoi = bool(cu or de_xuat_nv or chon)
+                        bg = mau if co_nguoi else "#F1F3F5"
+                        fg = chu if co_nguoi else "#52697C"
+                        vien_ca = "1px solid #C24141" if row and not de_xuat_nv else f"1px solid {chu}" if co_dk else "0"
+                        bat_dau = datetime.combine(ngay, ca["GioBatDau"]) <= self.hien_tai
+                        if self.theo_vi_tri():
+                            duoc = self.da_tai and bool(ma_vt) and not bat_dau and (not self.de_xuat_rows or bool(row)) and not cu
+                            b.clicked.connect(lambda checked=False, d=ngay, m=ma_ca: self.chon_o_vi_tri(d,m))
+                        else:
+                            duoc = self.da_tai and not cu and bool(de_xuat_nv if self.de_xuat_rows else chon or not ly_do)
+                            b.clicked.connect(lambda checked=False, d=ngay, m=ma_ca: self.chon_ca(d,m))
+                        b.setEnabled(duoc)
                         b.setStyleSheet(
-                            f"QPushButton {{background: {bg}; color: {fg}; "
-                            f"border: {vien_ca}; border-radius: 4px; font-size: 12px; padding: 2px;}}"
+                            f"QPushButton {{background: {bg}; color: {fg}; border: {vien_ca}; "
+                            "border-radius: 4px; font-size: 11px; padding: 2px;}"
                             "QPushButton:hover {border: 1px solid #008A95;}"
-                            f"QPushButton:disabled {{background: {bg}; color: {fg if cu else '#A4AFB5'};}}"
+                            f"QPushButton:disabled {{background: {bg}; color: {fg}; border: {vien_ca};}}"
                         )
-                        b.clicked.connect(lambda checked=False, d=ngay, m=ma_ca: self.chon_ca(d, m))
                         bo.addWidget(b)
                 else:
                     bo.addStretch()
@@ -637,8 +815,24 @@ class LichThangPhanCong(QWidget):
         ma_nv = self.o_nv.currentData()
         so_tuan = sum(ma_nv in ds for ds in self.nguyen_vong.values())
         self.nhan_nguyen_vong.setText(
+            f"Đã nhập {len(self.nguyen_vong)} tuần" if self.theo_vi_tri() else
             f"Nhân viên đã có phản hồi ở {so_tuan} tuần (dữ liệu cục bộ)."
         )
+        if self.de_xuat_rows:
+            da_co = sum(bool(x["MaNV"]) for x in self.de_xuat_rows)
+            moi = sum(bool(x["MaNV"]) and not x["DaLuu"] for x in self.de_xuat_rows)
+            thieu = len(self.de_xuat_rows) - da_co
+            self.nhan_tong.setText(
+                f"Tuần {self.tuan_de_xuat:%d/%m} | Đủ {da_co}/{len(self.de_xuat_rows)} | Thiếu {thieu} | Mới {moi}"
+                + (" | Tối ưu" if self.toi_uu else "")
+            )
+            self.nut_bo.setText("Hủy đề xuất")
+            self.nut_luu.setText(f"Lưu toàn bộ lịch ({moi} ca)")
+            self.nut_luu.setEnabled(bool(moi and self.da_tai))
+            self.nut_de_xuat.setEnabled(False)
+            return
+        self.nut_de_xuat.setEnabled(True)
+        self.nut_bo.setText("Bỏ chọn")
         gio = 0
         for ngay, ma_ca in self.da_chon.items():
             ca = next((x for x in self.danh_muc["ca"] if x["MaCa"] == ma_ca), None)
@@ -646,6 +840,7 @@ class LichThangPhanCong(QWidget):
                 d, k = self.service._thoi_diem(ngay, ca)
                 gio += (k-d).total_seconds()/3600
         self.nhan_tong.setText(
+            f"Vị trí đã có {sum(len(v) for k,v in da_luu.items() if k[0].month == self.thang.month)} lượt trong tháng" if self.theo_vi_tri() else
             f"{len(self.da_chon)} ngày làm việc  |  "
             f"{len(self.da_chon)} ca đã chọn  |  {gio:g} giờ"
         )
@@ -656,6 +851,9 @@ class LichThangPhanCong(QWidget):
         ))
 
     def luu(self):
+        if self.de_xuat_rows:
+            self.luu_toan_bo()
+            return
         if not self.da_chon:
             return
         ngoai_dk = []
