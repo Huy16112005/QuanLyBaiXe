@@ -471,7 +471,8 @@ class QuanLyCaLamService:
             dong = session.execute(text("""
                 SELECT pc."Ngay", pc."MaNV", nv."HoTen", pc."MaCa",
                        pc."MaViTri", vt."TenViTri",
-                       ca."GioBatDau", ca."GioKetThuc"
+                       ca."GioBatDau", ca."GioKetThuc",
+                       (pc."GioDangNhap" IS NOT NULL OR pc."GioDangXuat" IS NOT NULL OR pc."DuCa" IS TRUE) AS "DaChamCong"
                 FROM "PHAN_CONG" pc
                 JOIN "NHAN_VIEN" nv ON nv."MaNV" = pc."MaNV"
                 JOIN "CA_LAM" ca ON ca."MaCa" = pc."MaCa"
@@ -638,6 +639,41 @@ class QuanLyCaLamService:
     # ==========================================
     # SỬA PHÂN CÔNG
     # ==========================================
+    def doi_nhan_vien(self, ma_nv_cu, ma_nv_moi, ngay, ma_ca, ma_vi_tri):
+        """Thay nguoi truc trong cung o ca; mot giao dich, khong mat lich cu neu loi."""
+        if not ma_nv_moi or ma_nv_cu == ma_nv_moi:
+            raise LoiQuanLyCaLam("Hãy chọn nhân viên thay thế khác.")
+        try:
+            with SessionLocal.begin() as session:
+                self._quyen(session)
+                self._khoa_phan_cong(session)
+                for nv in sorted({ma_nv_cu, ma_nv_moi}):
+                    self._khoa_nhan_vien(session, nv, yeu_cau_dang_lam=(nv == ma_nv_moi))
+                cu = session.execute(text("""
+                    SELECT "MaViTri" FROM "PHAN_CONG"
+                    WHERE "MaNV" = :nv AND "Ngay" = :ngay AND "MaCa" = :ca
+                    FOR UPDATE
+                """), {"nv": ma_nv_cu, "ngay": ngay, "ca": ma_ca}).scalar_one_or_none()
+                if cu != ma_vi_tri:
+                    raise LoiQuanLyCaLam("Phân công đã thay đổi. Hãy làm mới lịch.")
+                ca = self._lay_ca(session, ma_ca)
+                if self._thoi_diem(ngay, ca)[0] <= self._hien_tai(session):
+                    raise LoiQuanLyCaLam("Không đổi nhân viên của ca đã bắt đầu.")
+                if self._co_cham_cong(session, ma_nv_cu, ma_ca, ngay):
+                    raise LoiQuanLyCaLam("Ca đã có chấm công, không được đổi.")
+                self._kiem_tra_vi_tri(session, ma_vi_tri)
+                self._kiem_tra_o_trong(session, ngay, ma_ca, ma_vi_tri, (ma_nv_cu, ngay, ma_ca))
+                self._kiem_tra_lich(session, ma_nv_moi, ma_ca, ngay)
+                kq = session.execute(text("""
+                    UPDATE "PHAN_CONG" SET "MaNV" = :moi
+                    WHERE "MaNV" = :cu AND "Ngay" = :ngay AND "MaCa" = :ca
+                      AND "MaViTri" = :vt
+                """), {"moi": ma_nv_moi, "cu": ma_nv_cu, "ngay": ngay, "ca": ma_ca, "vt": ma_vi_tri})
+                if kq.rowcount != 1:
+                    raise LoiQuanLyCaLam("Phân công đã thay đổi. Chưa đổi nhân viên.")
+        except IntegrityError as exc:
+            raise LoiQuanLyCaLam("Không thể đổi nhân viên. Phân công cũ được giữ nguyên.") from exc
+
     def sua(
         self,
         ma_nv,
@@ -743,6 +779,7 @@ class QuanLyCaLamService:
         ma_nv,
         ma_ca,
         ngay,
+        ma_vi_tri=None,
     ):
         with SessionLocal.begin() as session:
             self._quyen(session)
@@ -753,6 +790,14 @@ class QuanLyCaLamService:
                 ma_nv,
                 yeu_cau_dang_lam=False,
             )
+
+            cu = session.execute(text("""
+                SELECT "MaViTri" FROM "PHAN_CONG"
+                WHERE "MaNV" = :nv AND "MaCa" = :ca AND "Ngay" = :ngay
+                FOR UPDATE
+            """), {"nv": ma_nv, "ca": ma_ca, "ngay": ngay}).scalar_one_or_none()
+            if cu is None or (ma_vi_tri is not None and cu != ma_vi_tri):
+                raise LoiQuanLyCaLam("Phân công đã thay đổi. Hãy làm mới lịch.")
 
             ca = self._lay_ca(
                 session, ma_ca
