@@ -484,7 +484,7 @@ class LichThangPhanCong(QWidget):
         ):
             o.blockSignals(True)
             o.clear()
-            if o is self.o_vt and self.theo_vi_tri():
+            if o is self.o_vt:
                 o.addItem("Tất cả", "__all__")
             for d in ds:
                 nhan = d[ten]
@@ -515,16 +515,12 @@ class LichThangPhanCong(QWidget):
         self.o_nv.setVisible(theo_nv)
         self.nhan_vt.setVisible(True)
         self.o_vt.setVisible(True)
-        # "Tat ca" la bo loc vi tri, khong phai che do xem.
-        # Khi xep thu cong theo nhan vien phai chon vi tri cu the.
+        # Mac dinh xem tat ca vi tri khi doi che do.
         self.o_vt.blockSignals(True)
         i = self.o_vt.findData("__all__")
-        if theo_nv:
-            if i >= 0:
-                self.o_vt.removeItem(i)
-        elif i < 0:
+        if i < 0:
             self.o_vt.insertItem(0, "Tất cả", "__all__")
-            self.o_vt.setCurrentIndex(0)
+        self.o_vt.setCurrentIndex(self.o_vt.findData("__all__"))
         self.o_vt.blockSignals(False)
         self.ve_lich()
 
@@ -845,9 +841,12 @@ class LichThangPhanCong(QWidget):
 
     def chon_ca(self, ngay, ma_ca):
         if self.de_xuat_rows:
-            row = next((x for x in self.de_xuat_rows if x["Ngay"] == ngay and x["MaCa"] == ma_ca and x["MaNV"] == self.o_nv.currentData() and not x["DaLuu"]), None)
+            row = next((x for x in self.de_xuat_rows if x["Ngay"] == ngay and x["MaCa"] == ma_ca and x["MaNV"] == self.o_nv.currentData() and not x["DaLuu"] and (self.o_vt.currentData() == "__all__" or x["MaViTri"] == self.o_vt.currentData())), None)
             if row:
                 self.sua_de_xuat(row)
+            return
+        if self.o_vt.currentData() in (None, "__all__"):
+            QMessageBox.information(self, "Chọn vị trí", "Hãy chọn vị trí làm việc cụ thể trước khi thêm phân công.")
             return
         if self.da_chon.get(ngay) == ma_ca:
             del self.da_chon[ngay]
@@ -887,13 +886,13 @@ class LichThangPhanCong(QWidget):
         self.da_luu = [x for x in self.lich_chung if x["MaNV"] == ma_nv]
         da_luu = {}
         for x in self.lich_chung:
-            if (self.theo_vi_tri() and x["MaViTri"] == ma_vt) or (not self.theo_vi_tri() and x["MaNV"] == ma_nv):
+            if (self.theo_vi_tri() and x["MaViTri"] == ma_vt) or (not self.theo_vi_tri() and x["MaNV"] == ma_nv and (ma_vt == "__all__" or x["MaViTri"] == ma_vt)):
                 da_luu.setdefault((x["Ngay"], x["MaCa"]), []).append(x)
         nhap = {}
         for x in self.de_xuat_rows:
             if x["DaLuu"]:
                 continue
-            if (self.theo_vi_tri() and x["MaViTri"] == ma_vt) or (not self.theo_vi_tri() and x["MaNV"] == ma_nv):
+            if (self.theo_vi_tri() and x["MaViTri"] == ma_vt) or (not self.theo_vi_tri() and x["MaNV"] == ma_nv and (ma_vt == "__all__" or x["MaViTri"] == ma_vt)):
                 nhap[(x["Ngay"], x["MaCa"])] = x
         cac_vt = {x["MaViTri"] for x in self.danh_muc["vi_tri"]}
         tong_vt = len(cac_vt)
@@ -964,12 +963,13 @@ class LichThangPhanCong(QWidget):
                         ly_do = self._ly_do(ngay, ca, True) if not self.theo_vi_tri() else ""
                         dk = ca_dang_ky(self.nguyen_vong, ma_nv, ngay) if not self.theo_vi_tri() else None
                         co_dk = dk is not None and str(ma_ca) in dk
+                        ten_vt = {v["MaViTri"]: v["TenViTri"] for v in self.danh_muc["vi_tri"]}
                         if cu:
-                            noi_dung = "✓ " + " / ".join(x["HoTen"] for x in cu)
+                            noi_dung = "✓ " + " / ".join(x["HoTen"] if self.theo_vi_tri() else x["TenViTri"] for x in cu)
                         elif de_xuat_nv:
-                            noi_dung = "★ " + self._ten_nv(de_xuat_nv)
+                            noi_dung = "★ " + (self._ten_nv(de_xuat_nv) if self.theo_vi_tri() else ten_vt.get(row["MaViTri"], row["MaViTri"]))
                         elif chon:
-                            noi_dung = self._ten_nv(ma_nv)
+                            noi_dung = ten_vt.get(ma_vt, ma_vt)
                         else:
                             noi_dung = ten
                         b = QPushButton(noi_dung)
@@ -1045,8 +1045,8 @@ class LichThangPhanCong(QWidget):
         self.nhan_tong.setText(
             f"Tất cả vị trí: {sum(len(v) for k,v in chung.items() if k[0].month == self.thang.month)} lượt đã lưu trong tháng" if self.tat_ca_vi_tri() else
             f"Vị trí đã có {sum(len(v) for k,v in da_luu.items() if k[0].month == self.thang.month)} lượt trong tháng" if self.theo_vi_tri() else
-            f"{len(self.da_chon)} ngày làm việc  |  "
-            f"{len(self.da_chon)} ca đã chọn  |  {gio:g} giờ"
+            f"{sum(len(v) for k,v in da_luu.items() if k[0].month == self.thang.month)} ca đã lưu trong tháng  |  "
+            f"{len(self.da_chon)} ca đã chọn  |  {gio:g} giờ chọn thêm"
         )
         self.nut_luu.setText(f"Lưu phân công ({len(self.da_chon)} ca)")
         self.nut_luu.setEnabled(bool(
@@ -1059,6 +1059,9 @@ class LichThangPhanCong(QWidget):
             self.luu_toan_bo()
             return
         if not self.da_chon:
+            return
+        if self.o_vt.currentData() in (None, "__all__"):
+            QMessageBox.information(self, "Chọn vị trí", "Hãy chọn vị trí làm việc cụ thể trước khi lưu.")
             return
         ngoai_dk = []
         for ngay, ma_ca in self.da_chon.items():
