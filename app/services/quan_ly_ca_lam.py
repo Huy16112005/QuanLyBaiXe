@@ -463,6 +463,67 @@ class QuanLyCaLamService:
                 "Nhân viên đã đủ 6 ca trong tuần."
             )
 
+    def lay_lich_khoang(self, tu_ngay, den_ngay):
+        if tu_ngay > den_ngay or (den_ngay - tu_ngay).days > 62:
+            raise LoiQuanLyCaLam("Khoảng ngày không hợp lệ.")
+        with SessionLocal() as session:
+            self._quyen(session)
+            dong = session.execute(text("""
+                SELECT pc."Ngay", pc."MaNV", nv."HoTen", pc."MaCa",
+                       pc."MaViTri", vt."TenViTri",
+                       ca."GioBatDau", ca."GioKetThuc"
+                FROM "PHAN_CONG" pc
+                JOIN "NHAN_VIEN" nv ON nv."MaNV" = pc."MaNV"
+                JOIN "CA_LAM" ca ON ca."MaCa" = pc."MaCa"
+                JOIN "VI_TRI" vt ON vt."MaViTri" = pc."MaViTri"
+                WHERE pc."Ngay" BETWEEN :tu AND :den
+                ORDER BY pc."Ngay", pc."MaCa", pc."MaViTri", pc."MaNV"
+            """), {"tu": tu_ngay, "den": den_ngay}).mappings().all()
+            return {"lich": [dict(x) for x in dong], "hien_tai": self._hien_tai(session)}
+
+    @staticmethod
+    def _khoa_phan_cong(session):
+        session.execute(text("SELECT pg_advisory_xact_lock(48120518)"))
+
+    @staticmethod
+    def _kiem_tra_o_trong(session, ngay, ma_ca, ma_vi_tri, bo_qua=None):
+        ds = session.execute(text("""
+            SELECT "MaNV", "Ngay", "MaCa" FROM "PHAN_CONG"
+            WHERE "Ngay" = :ngay AND "MaCa" = :ca AND "MaViTri" = :vt
+        """), {"ngay": ngay, "ca": ma_ca, "vt": ma_vi_tri}).mappings().all()
+        if any((x["MaNV"], x["Ngay"], x["MaCa"]) != bo_qua for x in ds):
+            raise LoiQuanLyCaLam(f"{ngay:%d/%m/%Y}: vị trí này đã có người trực.")
+
+    def luu_de_xuat(self, tuan, rows):
+        """Luu toan bo ca nhap trong mot giao dich; khong sua lich cu."""
+        rows = list(rows)
+        if tuan.weekday() != 0 or not 1 <= len(rows) <= 168:
+            raise LoiQuanLyCaLam("Lịch đề xuất không hợp lệ.")
+        keys = [(x["Ngay"], x["MaCa"], x["MaViTri"]) for x in rows]
+        if len(set(keys)) != len(keys) or any(
+            not tuan <= x["Ngay"] <= tuan + timedelta(days=6) or not x["MaNV"]
+            for x in rows
+        ):
+            raise LoiQuanLyCaLam("Lịch đề xuất có ca trùng hoặc ngoài tuần.")
+        try:
+            with SessionLocal.begin() as session:
+                self._quyen(session)
+                self._khoa_phan_cong(session)
+                for nv in sorted({x["MaNV"] for x in rows}):
+                    self._khoa_nhan_vien(session, nv)
+                for x in sorted(rows, key=lambda x: (x["Ngay"], x["MaCa"], x["MaViTri"])):
+                    d, c, vt, nv = x["Ngay"], x["MaCa"], x["MaViTri"], x["MaNV"]
+                    self._kiem_tra_vi_tri(session, vt)
+                    self._kiem_tra_o_trong(session, d, c, vt)
+                    self._kiem_tra_lich(session, nv, c, d)
+                    session.execute(text("""
+                        INSERT INTO "PHAN_CONG" ("MaNV", "MaCa", "Ngay", "MaViTri")
+                        VALUES (:nv, :ca, :ngay, :vt)
+                    """), {"nv": nv, "ca": c, "ngay": d, "vt": vt})
+            return len(rows)
+        except IntegrityError as exc:
+            raise LoiQuanLyCaLam("Lịch bị trùng hoặc không hợp lệ. Chưa lưu ca nào.") from exc
+
     def lay_lich_nhan_vien(self, ma_nv, tu_ngay, den_ngay):
         """Lich cua mot nhan vien, gom ca sat bien thang de kiem tra nghi."""
         if tu_ngay > den_ngay or (den_ngay - tu_ngay).days > 62:
@@ -493,9 +554,11 @@ class QuanLyCaLamService:
         try:
             with SessionLocal.begin() as session:
                 self._quyen(session)
+                self._khoa_phan_cong(session)
                 self._khoa_nhan_vien(session, ma_nv)
                 self._kiem_tra_vi_tri(session, ma_vi_tri)
                 for ngay, ma_ca in sorted(cac_ca):
+                    self._kiem_tra_o_trong(session, ngay, ma_ca, ma_vi_tri)
                     try:
                         self._kiem_tra_lich(session, ma_nv, ma_ca, ngay)
                     except LoiQuanLyCaLam as exc:
@@ -529,6 +592,7 @@ class QuanLyCaLamService:
         try:
             with SessionLocal.begin() as session:
                 self._quyen(session)
+                self._khoa_phan_cong(session)
 
                 self._khoa_nhan_vien(
                     session, ma_nv
@@ -538,6 +602,7 @@ class QuanLyCaLamService:
                     session, ma_vi_tri
                 )
 
+                self._kiem_tra_o_trong(session, ngay, ma_ca, ma_vi_tri)
                 self._kiem_tra_lich(
                     session,
                     ma_nv,
@@ -585,6 +650,7 @@ class QuanLyCaLamService:
         try:
             with SessionLocal.begin() as session:
                 self._quyen(session)
+                self._khoa_phan_cong(session)
 
                 self._khoa_nhan_vien(
                     session, ma_nv
@@ -637,6 +703,7 @@ class QuanLyCaLamService:
                     session, vt_moi
                 )
 
+                self._kiem_tra_o_trong(session, ngay_moi, ca_moi, vt_moi, (ma_nv, ngay_cu, ca_cu))
                 self._kiem_tra_lich(
                     session,
                     ma_nv,
@@ -679,6 +746,7 @@ class QuanLyCaLamService:
     ):
         with SessionLocal.begin() as session:
             self._quyen(session)
+            self._khoa_phan_cong(session)
 
             self._khoa_nhan_vien(
                 session,
