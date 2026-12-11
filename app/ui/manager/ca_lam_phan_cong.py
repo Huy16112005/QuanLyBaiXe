@@ -29,7 +29,7 @@ from PyQt6.QtWidgets import (
 )
 
 from app.services.nguyen_vong_ca import (
-    doc_nguyen_vong, tai_nguyen_vong, luu_tuan, ca_dang_ky,
+    doc_nguyen_vong, tai_nguyen_vong, luu_nhieu_tuan, ca_dang_ky,
 )
 
 from app.services.quan_ly_ca_lam import (
@@ -423,21 +423,26 @@ class LichThangPhanCong(QWidget):
         if not tep:
             return
         try:
-            tuan, du_lieu, lap = doc_nguyen_vong(tep, self.danh_muc)
+            du_lieu, lap = doc_nguyen_vong(tep, self.danh_muc)
             tat_ca = {x["MaNV"] for x in self.danh_muc["nhan_vien"]}
-            thieu = sorted(tat_ca - set(du_lieu))
-            cuoi = tuan + timedelta(days=6)
-            noi_dung = (
-                f"Tuần {tuan:%d/%m/%Y} – {cuoi:%d/%m/%Y}\n"
-                f"Đã đăng ký: {len(du_lieu)}/{len(tat_ca)} nhân viên.\n"
-                f"Phản hồi lặp (giữ dòng cuối): {lap}.\n"
-                f"Chưa đăng ký: {', '.join(thieu) if thieu else 'Không có'}.\n\n"
-                "Lưu và thay thế dữ liệu nguyện vọng của tuần này? "
-                "Không thay đổi lịch phân công chính thức."
+            dong = []
+            for khoa, ds in sorted(du_lieu.items()):
+                tuan = date.fromisoformat(khoa)
+                cuoi = tuan + timedelta(days=6)
+                thieu = sorted(tat_ca - set(ds))
+                dong.append(
+                    f"Tuần {tuan:%d/%m/%Y} – {cuoi:%d/%m/%Y}: "
+                    f"{len(ds)}/{len(tat_ca)} nhân viên.\n"
+                    f"Chưa đăng ký: {', '.join(thieu) if thieu else 'Không có'}."
+                )
+            noi_dung = "\n\n".join(dong) + (
+                f"\n\nPhản hồi lặp (giữ dòng cuối): {lap}."
+                "\nLưu và thay thế dữ liệu các tuần trong tệp?"
+                "\nKhông thay đổi lịch phân công chính thức."
             )
             if QMessageBox.question(self, "Xác nhận nhập", noi_dung) != QMessageBox.StandardButton.Yes:
                 return
-            self.nguyen_vong = luu_tuan(tuan, du_lieu)
+            self.nguyen_vong = luu_nhieu_tuan(du_lieu)
             self.ve_lich()
             QMessageBox.information(self, "Thành công", "Đã nhập nguyện vọng. Chưa tạo phân công.")
         except Exception as e:
