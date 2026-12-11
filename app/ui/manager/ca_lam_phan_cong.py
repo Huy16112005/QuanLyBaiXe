@@ -356,10 +356,11 @@ class LichThangPhanCong(QWidget):
         cot.addLayout(hang)
 
         hang_nv = QHBoxLayout()
-        nhap = nut("Nhập nguyện vọng CSV / Excel")
+        nhap = nut("Nhập nguyện vọng & xếp lịch", chinh=True)
         nhap.clicked.connect(self.nhap_nguyen_vong)
         hang_nv.addWidget(nhap)
-        self.nut_de_xuat = nut("Tự động đề xuất lịch", chinh=True)
+        self.nut_de_xuat = nut("Đề xuất lại")
+        self.nut_de_xuat.setToolTip("Chạy lại từ nguyện vọng đã nhập, không cần tải lại Excel.")
         self.nut_de_xuat.clicked.connect(self.tao_de_xuat)
         hang_nv.addWidget(self.nut_de_xuat)
         self.nhan_nguyen_vong = QLabel()
@@ -435,6 +436,9 @@ class LichThangPhanCong(QWidget):
         self.ve_lich()
 
     def nhap_nguyen_vong(self):
+        if self.da_chon:
+            QMessageBox.information(self, "Ca chưa lưu", "Hãy lưu hoặc bỏ chọn các ca thủ công trước.")
+            return
         if self.de_xuat_rows:
             QMessageBox.information(self, "Lịch nháp", "Hãy lưu hoặc hủy đề xuất trước khi nhập dữ liệu mới.")
             return
@@ -458,14 +462,15 @@ class LichThangPhanCong(QWidget):
                 )
             noi_dung = "\n\n".join(dong) + (
                 f"\n\nPhản hồi lặp (giữ dòng cuối): {lap}."
-                "\nLưu và thay thế dữ liệu các tuần trong tệp?"
+                "\nLưu nguyện vọng và tự động đề xuất lịch cho tuần được chọn?"
+                "\nNếu thiếu phản hồi, chỉ xếp người đã đăng ký; các ô thiếu sẽ được đánh dấu."
                 "\nKhông thay đổi lịch phân công chính thức."
             )
             if QMessageBox.question(self, "Xác nhận nhập", noi_dung) != QMessageBox.StandardButton.Yes:
                 return
             self.nguyen_vong = luu_nhieu_tuan(du_lieu)
             self.ve_lich()
-            QMessageBox.information(self, "Thành công", "Đã nhập nguyện vọng. Chưa tạo phân công.")
+            self.tao_de_xuat(cac_tuan=sorted(du_lieu))
         except Exception as e:
             QMessageBox.warning(self, "Không nhập được nguyện vọng", str(e))
 
@@ -550,14 +555,14 @@ class LichThangPhanCong(QWidget):
             self.nhan_loi.setText(f"Không tải được lịch: {e}")
         self.ve_lich()
 
-    def tao_de_xuat(self):
+    def tao_de_xuat(self, checked=False, *, cac_tuan=None):
         if self.da_chon:
             QMessageBox.information(self, "Ca chưa lưu", "Hãy lưu hoặc bỏ chọn các ca thủ công trước.")
             return
         if self.de_xuat_rows:
             QMessageBox.information(self, "Lịch nháp", "Hãy lưu hoặc hủy đề xuất hiện tại trước.")
             return
-        cac_tuan = sorted(self.nguyen_vong)
+        cac_tuan = sorted(self.nguyen_vong) if cac_tuan is None else cac_tuan
         if not cac_tuan:
             QMessageBox.information(self, "Chưa có nguyện vọng", "Hãy nhập nguyện vọng trước.")
             return
@@ -567,10 +572,13 @@ class LichThangPhanCong(QWidget):
             QMessageBox.information(self, "Không có tuần phù hợp", "Nguyện vọng đã nhập đều thuộc tuần đã qua.")
             return
         nhan = [f"{date.fromisoformat(t):%d/%m/%Y} – {date.fromisoformat(t)+timedelta(days=6):%d/%m/%Y}" for t in cac_tuan]
-        chon, ok = QInputDialog.getItem(self, "Chọn tuần", "Tuần cần đề xuất:", nhan, 0, False)
-        if not ok:
-            return
-        tuan = date.fromisoformat(cac_tuan[nhan.index(chon)])
+        if len(cac_tuan) == 1:
+            tuan = date.fromisoformat(cac_tuan[0])
+        else:
+            chon, ok = QInputDialog.getItem(self, "Chọn tuần", "Tuần cần đề xuất:", nhan, 0, False)
+            if not ok:
+                return
+            tuan = date.fromisoformat(cac_tuan[nhan.index(chon)])
         try:
             danh_muc = self.service.lay_danh_muc()
             kq = self.service.lay_lich_khoang(tuan-timedelta(days=7), tuan+timedelta(days=13))
@@ -584,7 +592,7 @@ class LichThangPhanCong(QWidget):
             self.cap_nhat_danh_muc(danh_muc)
             self.ve_lich()
         except Exception as e:
-            QMessageBox.warning(self, "Không đề xuất được", str(e))
+            QMessageBox.warning(self, "Không đề xuất được", str(e) + "\nNguyện vọng đã lưu vẫn còn; có thể chọn Đề xuất lại.")
 
     def _ten_nv(self, ma):
         for x in self.danh_muc["nhan_vien"] + self.lich_chung:
