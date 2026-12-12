@@ -75,20 +75,10 @@ def dinh_dang_nut(nut, loai="phu", chieu_rong=90):
 
 
 class ONhapGia(QSpinBox):
-    """Khong thay doi gia khi cuon man hinh hoac bam phim len/xuong."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+    """Giu nut tang/giam, khong thay doi gia khi cuon man hinh."""
 
     def wheelEvent(self, event):
         event.ignore()
-
-    def keyPressEvent(self, event):
-        if event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown):
-            event.ignore()
-            return
-        super().keyPressEvent(event)
 
 
 class GiaoDienQuanLyBangGia(QWidget):
