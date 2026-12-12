@@ -74,6 +74,23 @@ def dinh_dang_nut(nut, loai="phu", chieu_rong=90):
     """)
 
 
+class ONhapGia(QSpinBox):
+    """Khong thay doi gia khi cuon man hinh hoac bam phim len/xuong."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+
+    def wheelEvent(self, event):
+        event.ignore()
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown):
+            event.ignore()
+            return
+        super().keyPressEvent(event)
+
+
 class GiaoDienQuanLyBangGia(QWidget):
     """Nhap gia rieng cua tung loai xe trong cung mot lan luu."""
 
@@ -243,7 +260,7 @@ class GiaoDienQuanLyBangGia(QWidget):
             ds = mau[0] + [mau[1]] if mau else [None]*7
             self.cac_o_gia[ma] = []
             for i, v in enumerate(ds):
-                o = QSpinBox()
+                o = ONhapGia()
                 o.setRange(0, 999_999_999)
                 o.setSingleStep(1000)
                 o.setGroupSeparatorShown(True)
