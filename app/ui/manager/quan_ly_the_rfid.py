@@ -385,6 +385,9 @@ class GiaoDienQuanLyTheRFID(QWidget):
         super().__init__(parent)
         self.service = QuanLyTheRFIDService(nguoi_dung)
         self.du_lieu = []
+        self.trang_hien_tai = 1
+        self.tong_trang = 1
+        self.bo_loc = ("", "")
         try:
             self.che_do_test = bool(self.service.la_csdl_thu_nghiem())
         except Exception:
@@ -405,7 +408,7 @@ class GiaoDienQuanLyTheRFID(QWidget):
         self.o_tim = QLineEdit()
         self.o_tim.setPlaceholderText("Tìm mã RFID, mã thẻ hoặc biển số đang gửi...")
         self.o_tim.setClearButtonEnabled(True)
-        self.o_tim.returnPressed.connect(self.lam_moi)
+        self.o_tim.returnPressed.connect(self.tim_kiem)
         hang_tim.addWidget(self.o_tim, 1)
         self.o_trang_thai = QComboBox()
         for ten, ma in [
@@ -414,10 +417,10 @@ class GiaoDienQuanLyTheRFID(QWidget):
             ("Đã mất", "Mat"),
         ]:
             self.o_trang_thai.addItem(ten, ma)
-        self.o_trang_thai.currentIndexChanged.connect(self.lam_moi)
+        self.o_trang_thai.currentIndexChanged.connect(self.tim_kiem)
         hang_tim.addWidget(self.o_trang_thai)
         self.nut_tim = tao_nut("Tra cứu")
-        self.nut_tim.clicked.connect(self.lam_moi)
+        self.nut_tim.clicked.connect(self.tim_kiem)
         hang_tim.addWidget(self.nut_tim)
         cot.addLayout(hang_tim)
 
@@ -444,6 +447,21 @@ class GiaoDienQuanLyTheRFID(QWidget):
         self.bang.cellDoubleClicked.connect(self.xem_lich_su)
         cot.addWidget(self.bang, 1)
 
+        hang_trang = QHBoxLayout()
+        self.nhan_ket_qua = QLabel("Hiển thị 0–0 / 0 thẻ")
+        hang_trang.addWidget(self.nhan_ket_qua)
+        hang_trang.addStretch()
+        self.nut_truoc = tao_nut("‹ Trước")
+        self.nut_truoc.clicked.connect(lambda: self.chuyen_trang(-1))
+        hang_trang.addWidget(self.nut_truoc)
+        self.nhan_trang = QLabel("1 / 1")
+        self.nhan_trang.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        hang_trang.addWidget(self.nhan_trang)
+        self.nut_sau = tao_nut("Sau ›")
+        self.nut_sau.clicked.connect(lambda: self.chuyen_trang(1))
+        hang_trang.addWidget(self.nut_sau)
+        cot.addLayout(hang_trang)
+
         hang_nut = QHBoxLayout()
         self.nut_them = tao_nut("Thêm thẻ", "chinh")
         self.nut_them.clicked.connect(self.them_the)
@@ -464,20 +482,48 @@ class GiaoDienQuanLyTheRFID(QWidget):
         hang_nut.addWidget(self.nut_lich_su)
         hang_nut.addStretch()
         self.nut_lam_moi = tao_nut("Làm mới")
-        self.nut_lam_moi.clicked.connect(self.lam_moi)
+        self.nut_lam_moi.clicked.connect(self.dat_lai_bo_loc)
         hang_nut.addWidget(self.nut_lam_moi)
         cot.addLayout(hang_nut)
         self.cap_nhat_nut()
 
+    def tim_kiem(self, *_):
+        self.bo_loc = (self.o_tim.text(), self.o_trang_thai.currentData() or "")
+        self.trang_hien_tai = 1
+        self.lam_moi()
+
+    def dat_lai_bo_loc(self, *_):
+        self.o_tim.blockSignals(True)
+        self.o_trang_thai.blockSignals(True)
+        self.o_tim.clear()
+        self.o_trang_thai.setCurrentIndex(0)
+        self.o_tim.blockSignals(False)
+        self.o_trang_thai.blockSignals(False)
+        self.tim_kiem()
+
+    def chuyen_trang(self, buoc):
+        self.trang_hien_tai = max(1, min(self.tong_trang, self.trang_hien_tai + buoc))
+        self.lam_moi()
+
     def lam_moi(self, *_):
         try:
             du_lieu = self.service.lay_danh_sach(
-                self.o_tim.text(), self.o_trang_thai.currentData() or ""
+                *self.bo_loc, trang=self.trang_hien_tai
             )
         except Exception as exc:
             QMessageBox.warning(self, "Không tải được thẻ RFID", str(exc))
             return
         self.du_lieu = du_lieu["danh_sach"]
+        self.trang_hien_tai = du_lieu["trang"]
+        self.tong_trang = du_lieu["tong_trang"]
+        tong = du_lieu["tong_so"]
+        bo = (self.trang_hien_tai-1)*du_lieu["kich_thuoc"]
+        dau = bo+1 if self.du_lieu else 0
+        cuoi = bo+len(self.du_lieu) if self.du_lieu else 0
+        self.nhan_ket_qua.setText(f"Hiển thị {dau}–{cuoi} / {tong} thẻ")
+        self.nhan_trang.setText(f"{self.trang_hien_tai} / {self.tong_trang}")
+        self.nut_truoc.setEnabled(self.trang_hien_tai > 1)
+        self.nut_sau.setEnabled(self.trang_hien_tai < self.tong_trang)
         dem = du_lieu["thong_ke"]
         self.nhan_thong_ke.setText(
             f'Tổng: {sum(dem.values())}   |   '
