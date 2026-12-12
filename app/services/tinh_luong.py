@@ -51,6 +51,7 @@ class DichVuTinhLuong:
                     UPDATE "PHAN_CONG" SET "DuCa" = :mat, "DaXacNhanCong" = TRUE
                     WHERE "MaNV" = :nv AND "MaCa" = :ca AND "Ngay" = :ngay
                 """), {"mat": co_mat, "nv": nv, "ca": ma_ca, "ngay": ngay})
+            self.luu_bang_luong_thang(ngay.year, ngay.month, session=session)
         return len(danh_sach)
 
     def thong_ke_thang(self, nam: int, thang: int, session=None):
@@ -114,11 +115,13 @@ class DichVuTinhLuong:
                     "SoCaDem": 0,
                     "TongCaNgay": 0,
                     "TongCaDem": 0,
-                    "SoCaChuaDu": 0, "SoCaSang": 0, "SoCaChieu": 0,
+                    "SoCaChuaDu": 0, "SoCaSang": 0, "SoCaChieu": 0, "SoCaXacNhan": 0,
                     "TongLuongDuKien": 0,
                 }
             tong = theo_nhan_vien[ma]
             tong["TongCaDem" if la_ca_dem else "TongCaNgay"] += 1
+            if d["DaXacNhanCong"]:
+                tong["SoCaXacNhan"] += 1
             if hop_le:
                 tong["SoCaDem" if la_ca_dem else "SoCaNgay"] += 1
                 tong["TongLuongDuKien"] += d["DonGiaCa"]
@@ -157,90 +160,85 @@ class DichVuTinhLuong:
                 ORDER BY nv."HoTen", bl."MaNV"
             """), {"thang": ma_thang}).mappings()]
 
-    def luu_bang_luong_thang(self, nam: int, thang: int):
-        """Luu/cap nhat bang luong TAM TINH cho thang.
-
-        Chi ghi tren quan_ly_bai_xe_test; khong xoa bang luong cu.
-        1 nhan vien / thang -> 1 MaBL, cap nhat lai giu nguyen MaBL.
-        """
+    def luu_bang_luong_thang(self, nam: int, thang: int, session=None):
+        """Dong bo luong tu cham cong, dung cung giao dich neu duoc truyen session."""
         self._kiem_tra_quyen()
         nam, thang = int(nam), int(thang)
         if not (1900 <= nam <= 2200 and 1 <= thang <= 12):
             raise ValueError("Thang, nam khong hop le.")
         ma_thang = f"{nam:04d}-{thang:02d}"
+        if session is None:
+            with SessionLocal.begin() as phien:
+                return self.luu_bang_luong_thang(nam, thang, session=phien)
+        # Khoa theo cung thu tu voi cham_cong_ca.
+        session.execute(text("SELECT pg_advisory_xact_lock(48120518)"))
+        # Kiem tra quyen quan ly dua tren CSDL.
+        tai_khoan = session.execute(text("""
+            SELECT 1 FROM public."TAI_KHOAN" tk
+            JOIN public."NHAN_VIEN" nv
+              ON nv."MaNV" = tk."MaNV"
+            WHERE tk."MaTK" = :ma_tk AND tk."MaNV" = :ma_nv
+              AND tk."VaiTro" = 'QuanLy'
+              AND tk."TrangThai" = 'HoatDong'
+              AND nv."TrangThaiLamViec" = 'DangLam'
+        """), {
+            "ma_tk": self.nguoi_dung.get("MaTK"),
+            "ma_nv": self.nguoi_dung.get("MaNV"),
+        }).first()
+        if not tai_khoan:
+            raise PermissionError("Phien quan ly khong hop le.")
 
-        with SessionLocal.begin() as session:
-            ten_db = session.execute(
-                text("SELECT current_database()")
-            ).scalar_one()
-            if ten_db != "quan_ly_bai_xe_test":
-                raise PermissionError(
-                    "Chi duoc luu bang luong tren quan_ly_bai_xe_test."
-                )
+        # Ngan 2 lan luu bang luong cung thang chay dong thoi.
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:khoa))"),
+            {"khoa": "BANG_LUONG:" + ma_thang},
+        )
+        du_lieu = self.thong_ke_thang(nam, thang, session=session)
+        if any(d["DaXacNhanCong"] and d["DuCa"] and d["DonGiaCa"] is None for d in du_lieu["phan_cong"]):
+            raise ValueError("Có ca đã xác nhận có mặt nhưng chưa có đơn giá ca áp dụng. Cần kiểm tra đơn giá trước khi tính lương.")
+        da_luu = {
+            d["MaNV"] for d in session.execute(text("""
+                SELECT "MaNV" FROM public."BANG_LUONG"
+                WHERE "Thang" = :thang
+            """), {"thang": ma_thang}).mappings()
+        }
 
-            # Kiem tra quyen quan ly dua tren CSDL.
-            tai_khoan = session.execute(text("""
-                SELECT 1 FROM public."TAI_KHOAN" tk
-                JOIN public."NHAN_VIEN" nv
-                  ON nv."MaNV" = tk."MaNV"
-                WHERE tk."MaTK" = :ma_tk AND tk."MaNV" = :ma_nv
-                  AND tk."VaiTro" = 'QuanLy'
-                  AND tk."TrangThai" = 'HoatDong'
-                  AND nv."TrangThaiLamViec" = 'DangLam'
+        so_them, so_cap_nhat = 0, 0
+        for nv in du_lieu["nhan_vien"]:
+            ma_nv = nv["MaNV"]
+            so_ca = nv["SoCaNgay"] + nv["SoCaDem"]
+
+            # Khong tao ban ghi 0 dong cho nhan vien chua duyet ca.
+            # Neu truoc do da luu, van cap nhat ve 0 khi bo duyet.
+            if nv["SoCaXacNhan"] == 0 and ma_nv not in da_luu:
+                continue
+
+            session.execute(text("""
+                INSERT INTO public."BANG_LUONG"
+                    ("MaBL", "MaNV", "Thang",
+                     "SoCaNgay", "SoCaDem", "TongLuong")
+                VALUES (:ma_bl, :ma_nv, :thang,
+                        :ca_ngay, :ca_dem, :tong)
+                ON CONFLICT ("MaNV", "Thang") DO UPDATE SET
+                    "SoCaNgay" = EXCLUDED."SoCaNgay",
+                    "SoCaDem" = EXCLUDED."SoCaDem",
+                    "TongLuong" = EXCLUDED."TongLuong"
+                WHERE ("BANG_LUONG"."SoCaNgay", "BANG_LUONG"."SoCaDem", "BANG_LUONG"."TongLuong")
+                      IS DISTINCT FROM (EXCLUDED."SoCaNgay", EXCLUDED."SoCaDem", EXCLUDED."TongLuong")
             """), {
-                "ma_tk": self.nguoi_dung.get("MaTK"),
-                "ma_nv": self.nguoi_dung.get("MaNV"),
-            }).first()
-            if not tai_khoan:
-                raise PermissionError("Phien quan ly khong hop le.")
-
-            # Ngan 2 lan luu bang luong cung thang chay dong thoi.
-            session.execute(
-                text("SELECT pg_advisory_xact_lock(hashtext(:khoa))"),
-                {"khoa": "BANG_LUONG:" + ma_thang},
-            )
-            du_lieu = self.thong_ke_thang(nam, thang, session=session)
-            da_luu = {
-                d["MaNV"] for d in session.execute(text("""
-                    SELECT "MaNV" FROM public."BANG_LUONG"
-                    WHERE "Thang" = :thang
-                """), {"thang": ma_thang}).mappings()
-            }
-
-            so_them, so_cap_nhat = 0, 0
-            for nv in du_lieu["nhan_vien"]:
-                ma_nv = nv["MaNV"]
-                so_ca = nv["SoCaNgay"] + nv["SoCaDem"]
-
-                # Khong tao ban ghi 0 dong cho nhan vien chua duyet ca.
-                # Neu truoc do da luu, van cap nhat ve 0 khi bo duyet.
-                if so_ca == 0 and ma_nv not in da_luu:
-                    continue
-
-                session.execute(text("""
-                    INSERT INTO public."BANG_LUONG"
-                        ("MaBL", "MaNV", "Thang",
-                         "SoCaNgay", "SoCaDem", "TongLuong")
-                    VALUES (:ma_bl, :ma_nv, :thang,
-                            :ca_ngay, :ca_dem, :tong)
-                    ON CONFLICT ("MaNV", "Thang") DO UPDATE SET
-                        "SoCaNgay" = EXCLUDED."SoCaNgay",
-                        "SoCaDem" = EXCLUDED."SoCaDem",
-                        "TongLuong" = EXCLUDED."TongLuong"
-                """), {
-                    "ma_bl": "BL" + uuid4().hex[:18].upper(),
-                    "ma_nv": ma_nv,
-                    "thang": ma_thang,
-                    "ca_ngay": nv["SoCaNgay"],
-                    "ca_dem": nv["SoCaDem"],
-                    "tong": nv["TongLuongDuKien"],
-                })
-                if ma_nv in da_luu:
-                    so_cap_nhat += 1
-                else:
-                    so_them += 1
+                "ma_bl": "BL" + uuid4().hex[:18].upper(),
+                "ma_nv": ma_nv,
+                "thang": ma_thang,
+                "ca_ngay": nv["SoCaNgay"],
+                "ca_dem": nv["SoCaDem"],
+                "tong": nv["TongLuongDuKien"],
+            })
+            if ma_nv in da_luu:
+                so_cap_nhat += 1
+            else:
+                so_them += 1
 
         return {
-            "thang": ma_thang, "so_them": so_them,
-            "so_cap_nhat": so_cap_nhat,
+        "thang": ma_thang, "so_them": so_them,
+        "so_cap_nhat": so_cap_nhat,
         }
