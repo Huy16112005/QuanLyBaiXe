@@ -16,7 +16,7 @@ def _xung_dot(a, b):
     return a[0] < b[1] + timedelta(hours=8) and b[0] < a[1] + timedelta(hours=8)
 
 
-def de_xuat(tuan, danh_muc, lich, hien_tai, nguyen_vong):
+def de_xuat(tuan, danh_muc, lich, hien_tai, nguyen_vong, *, tra_nguyen_vong=ca_dang_ky):
     try:
         from ortools.sat.python import cp_model
     except ImportError as e:
@@ -29,7 +29,7 @@ def de_xuat(tuan, danh_muc, lich, hien_tai, nguyen_vong):
     nvs = [n["MaNV"] for n in danh_muc["nhan_vien"]]
     if len(cas) != 3 or len(vts) != 8:
         raise ValueError("Cần đúng 3 ca và 8 vị trí trực.")
-    if not any(ca_dang_ky(nguyen_vong, nv, d) is not None for nv in nvs for d in ngay):
+    if not any(tra_nguyen_vong(nguyen_vong, nv, d) is not None for nv in nvs for d in ngay):
         raise ValueError("Tuần này chưa có nguyện vọng đăng ký.")
 
     co_dinh = {}
@@ -56,7 +56,7 @@ def de_xuat(tuan, danh_muc, lich, hien_tai, nguyen_vong):
             continue
         candidates[key] = []
         for nv in nvs:
-            dk = ca_dang_ky(nguyen_vong, nv, d)
+            dk = tra_nguyen_vong(nguyen_vong, nv, d)
             if dk is None or str(c) not in dk:
                 continue
             if any(x["Ngay"] == d or _xung_dot(khoang[d,c], _khoang(x["Ngay"], x))
