@@ -38,8 +38,8 @@ class QuanLyTheRFIDService:
         if not hop_le:
             raise LoiQuanLyTheRFID("Phiên quản lý không hợp lệ hoặc đã bị khóa.")
 
-    def lay_danh_sach(self, tu_khoa="", trang_thai=""):
-        """Danh sách thẻ và xe đang gắn thẻ, tối đa 500 bản ghi."""
+    def lay_danh_sach(self, tu_khoa="", trang_thai="", trang=1):
+        """Danh sách thẻ theo bộ lọc, phân trang 25 thẻ."""
         if trang_thai and trang_thai not in TRANG_THAI_THE:
             raise LoiQuanLyTheRFID("Bộ lọc trạng thái thẻ không hợp lệ.")
 
@@ -52,6 +52,20 @@ class QuanLyTheRFIDService:
                 FROM "THE_RFID"
                 GROUP BY "TrangThai"
             ''')).mappings().all()
+            tong_so = session.execute(text('''
+                SELECT COUNT(*)
+                FROM "THE_RFID" t
+                WHERE (:trang_thai = '' OR t."TrangThai" = :trang_thai)
+                  AND (:mau = '%%' OR t."MaRFID" ILIKE :mau
+                       OR t."MaThe" ILIKE :mau
+                       OR EXISTS (SELECT 1 FROM "LUOT_GUI" lg
+                           WHERE lg."MaThe"=t."MaThe" AND lg."TrangThai"='DangGui'
+                             AND lg."BienSoVao" ILIKE :mau))
+            '''), tham_so).scalar_one()
+            kich_thuoc = 25
+            tong_trang = max(1, (tong_so + kich_thuoc - 1)//kich_thuoc)
+            trang = min(max(1, int(trang)), tong_trang)
+            tham_so.update(gioi_han=kich_thuoc, bo_qua=(trang-1)*kich_thuoc)
             dong = session.execute(text('''
                 SELECT t."MaThe", t."MaRFID", t."TrangThai",
                        lg."MaLuot" AS "MaLuotDangGui",
@@ -70,12 +84,16 @@ class QuanLyTheRFIDService:
                        OR t."MaThe" ILIKE :mau
                        OR lg."BienSoVao" ILIKE :mau)
                 ORDER BY t."MaThe"
-                LIMIT 500
+                LIMIT :gioi_han OFFSET :bo_qua
             '''), tham_so).mappings().all()
 
         return {
             "thong_ke": {x["TrangThai"]: x["SoLuong"] for x in thong_ke},
             "danh_sach": [dict(x) for x in dong],
+            "tong_so": tong_so,
+            "trang": trang,
+            "tong_trang": tong_trang,
+            "kich_thuoc": kich_thuoc,
         }
 
     def them_the(self, ma_rfid):
