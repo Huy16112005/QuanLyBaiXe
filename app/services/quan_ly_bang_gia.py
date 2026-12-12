@@ -1,5 +1,6 @@
 """Quản lý phiên bản bảng giá: thêm, sửa/xóa khi chưa có hiệu lực."""
 
+from contextlib import nullcontext
 from datetime import date
 from decimal import Decimal
 from uuid import uuid4
@@ -137,10 +138,10 @@ class QuanLyBangGiaService:
         if expected != actual or expected_phi != actual_phi:
             raise LoiBangGia("Bảng giá vừa thay đổi trên máy khác. Bấm Làm mới trước khi tiếp tục.")
 
-    def them_bang_gia(self, nguoi_dung, ma_loai, ngay_ap_dung, cac_gia, phi_mat_the):
+    def them_bang_gia(self, nguoi_dung, ma_loai, ngay_ap_dung, cac_gia, phi_mat_the, *, _session=None):
         self._kiem_tra_ngay(ngay_ap_dung)
         cac_gia, phi_mat_the = self._du_lieu_gia(cac_gia, phi_mat_the)
-        with SessionLocal.begin() as session:
+        with (SessionLocal.begin() if _session is None else nullcontext(_session)) as session:
             self._kiem_tra_quyen(session, nguoi_dung)
             self._khoa_bang(session)
             hom_nay = self._ngay_hom_nay(session)
@@ -184,12 +185,12 @@ class QuanLyBangGiaService:
         return 6
 
     def sua_bang_gia(self, nguoi_dung, ma_loai, ngay_cu, ngay_moi,
-                     cac_gia, phi_mat_the, gia_goc, phi_goc):
+                     cac_gia, phi_mat_the, gia_goc, phi_goc, *, _session=None):
         """Sửa đồng thời 6 dòng của một phiên bản CHƯA áp dụng."""
         self._kiem_tra_ngay(ngay_cu)
         self._kiem_tra_ngay(ngay_moi)
         cac_gia, phi_mat_the = self._du_lieu_gia(cac_gia, phi_mat_the)
-        with SessionLocal.begin() as session:
+        with (SessionLocal.begin() if _session is None else nullcontext(_session)) as session:
             self._kiem_tra_quyen(session, nguoi_dung)
             self._khoa_bang(session)
             hom_nay = self._ngay_hom_nay(session)
@@ -223,10 +224,10 @@ class QuanLyBangGiaService:
                     raise LoiBangGia("Dữ liệu thay đổi bất thường; thao tác đã được hủy.")
         return 6
 
-    def xoa_bang_gia(self, nguoi_dung, ma_loai, ngay_ap_dung, gia_goc, phi_goc):
+    def xoa_bang_gia(self, nguoi_dung, ma_loai, ngay_ap_dung, gia_goc, phi_goc, *, _session=None):
         """Chỉ xóa một phiên bản có ngày hiệu lực trong tương lai."""
         self._kiem_tra_ngay(ngay_ap_dung)
-        with SessionLocal.begin() as session:
+        with (SessionLocal.begin() if _session is None else nullcontext(_session)) as session:
             self._kiem_tra_quyen(session, nguoi_dung)
             self._khoa_bang(session)
             if ngay_ap_dung <= self._ngay_hom_nay(session):
@@ -242,3 +243,52 @@ class QuanLyBangGiaService:
                 if result.rowcount != 1:
                     raise LoiBangGia("Dữ liệu thay đổi bất thường; thao tác đã được hủy.")
         return 6
+
+
+    @staticmethod
+    def _cac_loai_tai_ngay(session, ngay):
+        return set(session.execute(text('''
+            SELECT DISTINCT "MaLoai" FROM "BANG_GIA" WHERE "NgayApDung" = :ngay
+        '''), {"ngay": ngay}).scalars().all())
+
+    def them_bang_gia_chung(self, nguoi_dung, ngay, bang):
+        """Mot lan luu tat ca loai xe, mot giao dich; loi thi rollback toan bo."""
+        self._kiem_tra_ngay(ngay)
+        with SessionLocal.begin() as session:
+            self._kiem_tra_quyen(session, nguoi_dung)
+            self._khoa_bang(session)
+            cac_loai = set(session.execute(text('SELECT "MaLoai" FROM "LOAI_XE"')).scalars().all())
+            if not cac_loai or set(bang) != cac_loai:
+                raise LoiBangGia("Danh mục loại xe đã thay đổi. Hãy làm mới và nhập đủ giá cho mọi loại xe.")
+            for loai, (gia, phi) in bang.items():
+                self.them_bang_gia(nguoi_dung, loai, ngay, gia, phi, _session=session)
+        return 6 * len(bang)
+
+    def sua_bang_gia_chung(self, nguoi_dung, ngay_cu, ngay_moi, bang, goc):
+        """Sua ca nhom theo ngay. Nhom cu thieu loai nao thi khong tu them loai do."""
+        self._kiem_tra_ngay(ngay_cu)
+        self._kiem_tra_ngay(ngay_moi)
+        with SessionLocal.begin() as session:
+            self._kiem_tra_quyen(session, nguoi_dung)
+            self._khoa_bang(session)
+            if not goc or set(bang) != set(goc) or self._cac_loai_tai_ngay(session, ngay_cu) != set(goc):
+                raise LoiBangGia("Nhóm bảng giá đã thay đổi. Hãy làm mới.")
+            if ngay_moi != ngay_cu and self._cac_loai_tai_ngay(session, ngay_moi):
+                raise LoiBangGia("Ngày mới đã có bảng giá khác. Chọn ngày chưa có bảng giá.")
+            for loai, (gia, phi) in bang.items():
+                gia_goc, phi_goc = goc[loai]
+                self.sua_bang_gia(nguoi_dung, loai, ngay_cu, ngay_moi, gia, phi,
+                                 gia_goc, phi_goc, _session=session)
+        return 6 * len(bang)
+
+    def xoa_bang_gia_chung(self, nguoi_dung, ngay, goc):
+        """Xoa toan bo nhom chua co hieu luc, khong xoa mot phan."""
+        self._kiem_tra_ngay(ngay)
+        with SessionLocal.begin() as session:
+            self._kiem_tra_quyen(session, nguoi_dung)
+            self._khoa_bang(session)
+            if not goc or self._cac_loai_tai_ngay(session, ngay) != set(goc):
+                raise LoiBangGia("Nhóm bảng giá đã thay đổi. Hãy làm mới.")
+            for loai, (gia, phi) in goc.items():
+                self.xoa_bang_gia(nguoi_dung, loai, ngay, gia, phi, _session=session)
+        return 6 * len(goc)
