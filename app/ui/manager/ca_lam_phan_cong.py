@@ -16,7 +16,6 @@ from PyQt6.QtWidgets import (
     QDialog,
     QFormLayout,
     QFrame,
-    QFileDialog,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
@@ -34,9 +33,9 @@ from PyQt6.QtWidgets import (
 )
 
 from app.services.de_xuat_lich import de_xuat, _khoang, _xung_dot
-from app.services.dong_bo_lich_google_sheets import dong_bo_lich
+from app.services.dong_bo_lich_google_sheets import dong_bo_lich, doc_phan_hoi_google_sheets
 from app.services.nguyen_vong_ca import (
-    doc_nguyen_vong, tai_nguyen_vong, luu_nhieu_tuan, ca_dang_ky,
+    tai_nguyen_vong, luu_nhieu_tuan, ca_dang_ky,
 )
 
 from app.services.quan_ly_ca_lam import (
@@ -374,7 +373,7 @@ class LichThangPhanCong(QWidget):
 
         hang_nv = QHBoxLayout()
         nhap = nut("Xếp lịch tự động", chinh=True)
-        nhap.setToolTip("Nhập Excel/CSV đăng ký và tự động phân công ca làm")
+        nhap.setToolTip("Đọc đăng ký trực tiếp từ Google Sheets và tự động phân công")
         nhap.clicked.connect(self.nhap_nguyen_vong)
         hang_nv.addWidget(nhap)
         self.nut_sync = nut("Đồng bộ lịch")
@@ -505,13 +504,9 @@ class LichThangPhanCong(QWidget):
         if self.de_xuat_rows:
             QMessageBox.information(self, "Lịch nháp", "Hãy lưu hoặc hủy đề xuất trước khi nhập dữ liệu mới.")
             return
-        tep, _ = QFileDialog.getOpenFileName(
-            self, "Chọn bảng phản hồi", "", "Bảng dữ liệu (*.csv *.xlsx)"
-        )
-        if not tep:
-            return
         try:
-            du_lieu, lap = doc_nguyen_vong(tep, self.danh_muc)
+            self.danh_muc = self.service.lay_danh_muc()
+            du_lieu, lap = doc_phan_hoi_google_sheets(self.danh_muc)
             tat_ca = {x["MaNV"] for x in self.danh_muc["nhan_vien"]}
             dong = []
             for khoa, ds in sorted(du_lieu.items()):
@@ -529,13 +524,13 @@ class LichThangPhanCong(QWidget):
                 "\nNếu thiếu phản hồi, chỉ xếp người đã đăng ký; các ô thiếu sẽ được đánh dấu."
                 "\nGiữ nguyên phân công đã lưu; chỉ bổ sung vị trí trống."
             )
-            if QMessageBox.question(self, "Xác nhận nhập", noi_dung) != QMessageBox.StandardButton.Yes:
+            if QMessageBox.question(self, "Nguyện vọng từ Google Sheets", noi_dung) != QMessageBox.StandardButton.Yes:
                 return
             self.nguyen_vong = luu_nhieu_tuan(du_lieu)
             self.ve_lich()
             self.tao_de_xuat(cac_tuan=sorted(du_lieu))
         except Exception as e:
-            QMessageBox.warning(self, "Không nhập được nguyện vọng", str(e))
+            QMessageBox.warning(self, "Không đọc được nguyện vọng từ Google Sheets", str(e))
 
     def cap_nhat_danh_muc(self, danh_muc):
         nv_cu = self.o_nv.currentData()
@@ -653,7 +648,7 @@ class LichThangPhanCong(QWidget):
         if len(cac_tuan) == 1:
             tuan = date.fromisoformat(cac_tuan[0])
         else:
-            chon, ok = QInputDialog.getItem(self, "Chọn tuần", "Tuần cần đề xuất:", nhan, 0, False)
+            chon, ok = QInputDialog.getItem(self, "Chọn tuần", "Tuần cần xếp lịch:", nhan, 0, False)
             if not ok:
                 return
             tuan = date.fromisoformat(cac_tuan[nhan.index(chon)])
@@ -674,7 +669,7 @@ class LichThangPhanCong(QWidget):
             self.dong_bo_sau_luu(tuan)
             QMessageBox.information(self, "Kết quả xếp lịch", f"Đã lưu {dem} ca mới. Đủ {len(rows)-thieu}/{len(rows)} vị trí, thiếu {thieu}.")
         except Exception as e:
-            QMessageBox.warning(self, "Không đề xuất được", str(e) + "\nNguyện vọng đã lưu vẫn còn; có thể nhập lại tệp để thử lại.")
+            QMessageBox.warning(self, "Không đề xuất được", str(e) + "\nNguyện vọng đã lưu vẫn còn; có thể nhấn Xếp lịch tự động để thử lại.")
 
     def _ten_nv(self, ma):
         for x in self.danh_muc["nhan_vien"] + self.lich_chung:
