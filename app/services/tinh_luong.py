@@ -1,7 +1,6 @@
 """Thong ke cham cong va tinh luong du kien theo CDM moi.
 
-Khong thay doi du lieu. Chi tinh ca du dieu kien khi DuCa = TRUE
-va co ca gio dang nhap, dang xuat hop le.
+Tinh luong theo xac nhan co mat cua quan ly, khong phu thuoc gio dang nhap/xuat.
 """
 from calendar import monthrange
 from uuid import uuid4
@@ -20,56 +19,39 @@ class DichVuTinhLuong:
         if not self.nguoi_dung or self.nguoi_dung.get("VaiTro") != "QuanLy":
             raise PermissionError("Chi quan ly duoc xem cham cong va luong.")
 
-    def xac_nhan_cong(
-        self, ma_nv, ma_ca, ngay, gio_dang_nhap, gio_dang_xuat, du_ca
-    ):
-        """Quan ly duyet hoac bo duyet ca va dieu chinh moc thuc te."""
+    def cham_cong_ca(self, ngay, ma_ca, danh_sach):
+        """Luu toan bo ca: {MaNV: (MaViTri, co_mat)}."""
         self._kiem_tra_quyen()
-        if not isinstance(ngay, date) or not all(
-            isinstance(g, datetime) for g in (gio_dang_nhap, gio_dang_xuat)
-        ):
-            raise ValueError("Thoi gian cham cong khong hop le.")
-        if gio_dang_nhap > gio_dang_xuat:
-            raise ValueError("Gio ket thuc khong duoc truoc gio bat dau.")
-        if gio_dang_xuat - gio_dang_nhap > timedelta(hours=24):
-            raise ValueError("Khoang thoi gian vuot 24 gio, can kiem tra lai.")
-
+        if not danh_sach or any(type(v[1]) is not bool for v in danh_sach.values()):
+            raise ValueError("Cần xác nhận có mặt hoặc vắng mặt cho từng nhân viên.")
         with SessionLocal.begin() as session:
-            # Kiem tra quyen tu CSDL, khong chi tin du lieu giao dien.
             hop_le = session.execute(text("""
-                SELECT 1 FROM "TAI_KHOAN" tk
-                JOIN "NHAN_VIEN" nv ON nv."MaNV" = tk."MaNV"
-                WHERE tk."MaTK" = :ma_tk
-                  AND tk."MaNV" = :ma_nv
-                  AND tk."VaiTro" = 'QuanLy'
-                  AND tk."TrangThai" = 'HoatDong'
-                  AND nv."TrangThaiLamViec" = 'DangLam'
-            """), {
-                "ma_tk": self.nguoi_dung.get("MaTK"),
-                "ma_nv": self.nguoi_dung.get("MaNV"),
-            }).first()
+                SELECT 1 FROM "TAI_KHOAN" tk JOIN "NHAN_VIEN" nv ON nv."MaNV" = tk."MaNV"
+                WHERE tk."MaTK" = :tk AND tk."MaNV" = :nv AND tk."VaiTro" = 'QuanLy'
+                AND tk."TrangThai" = 'HoatDong' AND nv."TrangThaiLamViec" = 'DangLam'
+            """), {"tk": self.nguoi_dung.get("MaTK"), "nv": self.nguoi_dung.get("MaNV")}).first()
             if not hop_le:
-                raise PermissionError("Tai khoan khong co quyen duyet cong.")
-
-            if gio_dang_xuat > session.execute(text("""
-                SELECT CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh'
-            """)).scalar_one():
-                raise ValueError("Khong the xac nhan gio lam trong tuong lai.")
-
-            ket_qua = session.execute(text("""
-                UPDATE "PHAN_CONG"
-                SET "GioDangNhap" = :vao,
-                    "GioDangXuat" = :ra,
-                    "DuCa" = :du_ca
-                WHERE "MaNV" = :nv AND "MaCa" = :ca AND "Ngay" = :ngay
-            """), {
-                "vao": gio_dang_nhap, "ra": gio_dang_xuat,
-                "du_ca": bool(du_ca),
-                "nv": ma_nv, "ca": ma_ca, "ngay": ngay,
-            })
-            if ket_qua.rowcount != 1:
-                raise ValueError("Khong tim thay phan cong can xac nhan.")
-        return True
+                raise PermissionError("Không có quyền chấm công.")
+            session.execute(text("SELECT pg_advisory_xact_lock(48120518)"))
+            ca = session.execute(text('SELECT "GioBatDau", "GioKetThuc" FROM "CA_LAM" WHERE "MaCa" = :ca'), {"ca": ma_ca}).mappings().one()
+            ket_thuc = datetime.combine(ngay, ca["GioKetThuc"])
+            if ca["GioKetThuc"] <= ca["GioBatDau"]:
+                ket_thuc += timedelta(days=1)
+            hien_tai = session.execute(text("SELECT CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh'")).scalar_one()
+            if ket_thuc > hien_tai:
+                raise ValueError("Chỉ chấm công sau khi ca kết thúc.")
+            rows = session.execute(text("""
+                SELECT "MaNV", "MaViTri" FROM "PHAN_CONG"
+                WHERE "Ngay" = :ngay AND "MaCa" = :ca FOR UPDATE
+            """), {"ngay": ngay, "ca": ma_ca}).mappings().all()
+            if {x["MaNV"]: x["MaViTri"] for x in rows} != {nv: v[0] for nv, v in danh_sach.items()}:
+                raise ValueError("Danh sách phân công đã thay đổi. Hãy làm mới.")
+            for nv, (_, co_mat) in danh_sach.items():
+                session.execute(text("""
+                    UPDATE "PHAN_CONG" SET "DuCa" = :mat, "DaXacNhanCong" = TRUE
+                    WHERE "MaNV" = :nv AND "MaCa" = :ca AND "Ngay" = :ngay
+                """), {"mat": co_mat, "nv": nv, "ca": ma_ca, "ngay": ngay})
+        return len(danh_sach)
 
     def thong_ke_thang(self, nam: int, thang: int, session=None):
         if session is None:
@@ -91,7 +73,7 @@ class DichVuTinhLuong:
                 ca."TenCa", ca."GioBatDau", ca."GioKetThuc",
                 pc."MaViTri", vt."TenViTri",
                 pc."GioDangNhap", pc."GioDangXuat",
-                COALESCE(pc."DuCa", FALSE) AS "DuCa",
+                COALESCE(pc."DuCa", FALSE) AS "DuCa", pc."DaXacNhanCong",
                 gia."DonGiaCa"
             FROM "PHAN_CONG" pc
             JOIN "NHAN_VIEN" nv ON nv."MaNV" = pc."MaNV"
@@ -118,12 +100,7 @@ class DichVuTinhLuong:
         for d in dong:
             # Co ca dem qua ngay: gio ket thuc <= gio bat dau.
             la_ca_dem = d["GioKetThuc"] <= d["GioBatDau"]
-            co_gio = (
-                d["GioDangNhap"] is not None
-                and d["GioDangXuat"] is not None
-                and d["GioDangXuat"] >= d["GioDangNhap"]
-            )
-            hop_le = bool(d["DuCa"] and co_gio and d["DonGiaCa"] is not None)
+            hop_le = bool(d["DaXacNhanCong"] and d["DuCa"] and d["DonGiaCa"] is not None)
             d["LoaiCaLuong"] = "Dem" if la_ca_dem else "Ngay"
             d["DuDieuKienLuong"] = hop_le
             d["TienCa"] = d["DonGiaCa"] if hop_le else 0
@@ -137,7 +114,7 @@ class DichVuTinhLuong:
                     "SoCaDem": 0,
                     "TongCaNgay": 0,
                     "TongCaDem": 0,
-                    "SoCaChuaDu": 0,
+                    "SoCaChuaDu": 0, "SoCaSang": 0, "SoCaChieu": 0,
                     "TongLuongDuKien": 0,
                 }
             tong = theo_nhan_vien[ma]
@@ -145,6 +122,8 @@ class DichVuTinhLuong:
             if hop_le:
                 tong["SoCaDem" if la_ca_dem else "SoCaNgay"] += 1
                 tong["TongLuongDuKien"] += d["DonGiaCa"]
+                if not la_ca_dem:
+                    tong["SoCaSang" if d["GioBatDau"].hour < 12 else "SoCaChieu"] += 1
             else:
                 tong["SoCaChuaDu"] += 1
 
@@ -152,6 +131,8 @@ class DichVuTinhLuong:
             "nam": nam,
             "thang": thang,
             "phan_cong": dong,
+            "ca": [dict(x) for x in session.execute(text('SELECT "MaCa", "TenCa", "GioBatDau", "GioKetThuc" FROM "CA_LAM" ORDER BY "GioBatDau"')).mappings()],
+            "hien_tai": session.execute(text("SELECT CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh'")).scalar_one(),
             "nhan_vien": sorted(
                 theo_nhan_vien.values(), key=lambda d: d["HoTen"]
             ),
