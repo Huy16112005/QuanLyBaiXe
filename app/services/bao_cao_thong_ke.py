@@ -1,0 +1,61 @@
+"""Thống kê doanh thu thực thu theo thời điểm xe ra."""
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+from app.database.ket_noi import SessionLocal
+from app.services.tra_cuu_luot_gui import TraCuuLuotGuiService
+from sqlalchemy import text
+
+LOAI_XE = {"LX01": "Xe máy", "LX02": "Xe khách", "LX03": "Xe tải", "LX04": "Xe container"}
+
+def _muc(ten):
+    return {"ten": ten, "luot": 0, "gui": Decimal(0), "mat": Decimal(0), "tong": Decimal(0)}
+
+def _cong(m, r):
+    for k in ("luot", "gui", "mat", "tong"):
+        m[k] += r[k]
+
+class DichVuThongKeDoanhThu:
+    def thong_ke(self, nguoi_dung, tu, den, kieu):
+        if not isinstance(tu, date) or not isinstance(den, date) or tu > den:
+            raise ValueError("Khoảng thời gian không hợp lệ.")
+        if (den-tu).days > 3660:
+            raise ValueError("Chọn khoảng thời gian tối đa 10 năm.")
+        if kieu not in ("ngay", "thang", "nam", "tuychon"):
+            raise ValueError("Kiểu thống kê không hợp lệ.")
+        nhom = "hour" if kieu == "ngay" else "month" if kieu == "nam" or (den-tu).days >= 62 else "day"
+        bat_dau = datetime.combine(tu, time.min)
+        ket_thuc = datetime.combine(den + timedelta(days=1), time.min)
+        with SessionLocal() as session:
+            TraCuuLuotGuiService._kiem_tra_quyen(session, nguoi_dung)
+            rows = session.execute(text("""
+                SELECT date_trunc(:nhom, lg."GioRa") AS moc,
+                    lg."MaLoai" AS loai, COUNT(*) AS luot,
+                    SUM(lg."SoTien") AS tong,
+                    SUM(COALESCE(bb.phi, 0)) AS mat,
+                    SUM(lg."SoTien" - COALESCE(bb.phi, 0)) AS gui
+                FROM "LUOT_GUI" lg
+                LEFT JOIN LATERAL (
+                    SELECT SUM(b."PhiMatThe") AS phi
+                    FROM "BIEN_BAN_MAT_THE" b WHERE b."MaLuot" = lg."MaLuot"
+                ) bb ON TRUE
+                WHERE lg."TrangThai" = 'DaRa' AND lg."SoTien" IS NOT NULL
+                    AND lg."GioRa" >= :tu AND lg."GioRa" < :den
+                GROUP BY 1, 2 ORDER BY 1, 2
+            """), {"nhom":nhom, "tu":bat_dau, "den":ket_thuc}).mappings().all()
+        moc = bat_dau.replace(day=1) if nhom == "month" else bat_dau
+        theo_tg = {}
+        while moc < ket_thuc:
+            nhan = moc.strftime("%H:00" if nhom=="hour" else "%m/%Y" if nhom=="month" else "%d/%m")
+            theo_tg[moc] = _muc(nhan)
+            if nhom == "month":
+                moc = moc.replace(year=moc.year+(moc.month==12), month=moc.month%12+1)
+            else:
+                moc += timedelta(hours=1) if nhom=="hour" else timedelta(days=1)
+        theo_loai = {k:_muc(v) for k,v in LOAI_XE.items()}
+        tong = _muc("Tổng cộng")
+        for r in rows:
+            _cong(tong,r)
+            _cong(theo_loai.setdefault(r["loai"],_muc(str(r["loai"]))),r)
+            _cong(theo_tg[r["moc"]],r)
+        return {"tu":tu, "den":den, "nhom":nhom, "tong":tong,
+                "thoi_gian":list(theo_tg.values()), "loai_xe":list(theo_loai.values())}
