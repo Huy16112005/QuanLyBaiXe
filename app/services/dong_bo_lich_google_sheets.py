@@ -126,3 +126,49 @@ def dong_bo_lich(service):
             raise ValueError(f"Không cập nhật được Google Sheets (HTTP {res.status_code}). Hãy thử đồng bộ lại.")
     return {"url": f"https://docs.google.com/spreadsheets/d/{sid}/edit",
             "tuan_hien_tai": dau, "tuan_tiep_theo": dau + timedelta(days=7)}
+
+
+def doc_phan_hoi_google_sheets(danh_muc):
+    """Chi doc bang phan hoi; tu nhan dien tab theo tieu de cot."""
+    from urllib.parse import quote
+    from app.services.nguyen_vong_ca import _chuan, doc_nguyen_vong_tu_hang
+
+    sid = os.getenv("QLBX_GOOGLE_RESPONSE_SHEET_ID", "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", sid):
+        raise ValueError("Chưa cấu hình QLBX_GOOGLE_RESPONSE_SHEET_ID trong .env.")
+    if sid == os.getenv("QLBX_GOOGLE_SCHEDULE_ID", "").strip():
+        raise ValueError("Bảng tổng hợp đăng ký phải khác bảng lịch chính thức.")
+    url = "https://sheets.googleapis.com/v4/spreadsheets/" + sid
+    can = {"tuan bat dau", "thu hai", "thu ba", "thu tu", "thu nam", "thu sau", "thu bay", "chu nhat"}
+    with _ket_noi() as http:
+        res = http.get(url, params={"fields": "properties(title),sheets(properties(title,sheetType)" + ")"}, timeout=30)
+        if not res.ok:
+            raise ValueError(f"Không đọc được bảng tổng hợp đăng ký (HTTP {res.status_code}). Kiểm tra ID và quyền Google Sheets.")
+        meta = res.json()
+        if meta.get("properties", {}).get("title") == TEN_FILE:
+            raise ValueError("Đây là bảng lịch chính thức, không phải bảng tổng hợp đăng ký.")
+        tabs = [x["properties"]["title"] for x in meta.get("sheets", [])
+                if x.get("properties", {}).get("sheetType") == "GRID"]
+        if not tabs:
+            raise ValueError("Bảng tổng hợp không có trang tính.")
+        def a1(ten):
+            return "'" + ten.replace("'", "''") + "'"
+        params = [("ranges", a1(t) + "!1:1") for t in tabs]
+        params.append(("valueRenderOption", "UNFORMATTED_VALUE"))
+        res = http.get(url + "/values:batchGet", params=params, timeout=30)
+        if not res.ok:
+            raise ValueError(f"Không đọc được tiêu đề bảng phản hồi (HTTP {res.status_code}).")
+        phu_hop = []
+        for ten, v in zip(tabs, res.json().get("valueRanges", [])):
+            rows = v.get("values", [])
+            h = {_chuan(x) for x in rows[0]} if rows else set()
+            if can <= h and h & {"nhan vien", "ma nhan vien"}:
+                phu_hop.append(ten)
+        if len(phu_hop) != 1:
+            raise ValueError("Cần đúng một trang phản hồi có cột Nhân viên, Tuần bắt đầu và đủ 7 ngày.")
+        res = http.get(url + "/values/" + quote(a1(phu_hop[0]), safe=""),
+                       params={"valueRenderOption": "UNFORMATTED_VALUE", "dateTimeRenderOption": "SERIAL_NUMBER"},
+                       timeout=30)
+        if not res.ok:
+            raise ValueError(f"Không đọc được dữ liệu đăng ký (HTTP {res.status_code}).")
+        return doc_nguyen_vong_tu_hang(res.json().get("values", []), danh_muc)
