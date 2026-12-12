@@ -1,0 +1,225 @@
+"""Dashboard doanh thu, khong can thu vien bieu do ngoai PyQt6."""
+from calendar import monthrange
+from datetime import date
+from PyQt6.QtCore import Qt, QDate, QRectF
+from PyQt6.QtGui import QColor, QPainter, QFont, QPen
+from PyQt6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QGridLayout,QLabel,QComboBox,QDateEdit,QSpinBox,QScrollArea,QFrame,QTableWidget,QTableWidgetItem,QHeaderView,QFileDialog,QMessageBox,QAbstractItemView)
+from app.ui.manager.ca_lam_phan_cong import nut
+from app.services.bao_cao_thong_ke import DichVuThongKeDoanhThu
+
+def tien(v):
+    return f"{v:,.0f}".replace(",", ".")+" đ"
+
+MAU = ["#008A95","#5CAAC5","#607FAF","#A89AC7"]
+
+class BieuDo(QWidget):
+    def __init__(self, tron=False):
+        super().__init__()
+        self.tron=tron
+        self.rows=[]
+        self.setMinimumHeight(240)
+    def cap_nhat(self, rows):
+        self.rows=rows
+        self.update()
+    def paintEvent(self, event):
+        p=QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor("white"))
+        w,h=self.width(),self.height()
+        p.setFont(QFont("Arial",10))
+        p.setPen(QColor("#536D82"))
+        if not self.rows or not any(r["tong"]>0 for r in self.rows):
+            p.drawText(self.rect(),Qt.AlignmentFlag.AlignCenter,"Chưa có doanh thu trong kỳ")
+            p.end()
+            return
+        if self.tron:
+            total=sum(r["tong"] for r in self.rows)
+            size=min(h-30,w*.42)
+            rect=QRectF(16,(h-size)/2,size,size)
+            angle=90*16
+            for i,r in enumerate(self.rows):
+                span=round(float(r["tong"]/total)*5760)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(MAU[i%len(MAU)]))
+                p.drawPie(rect,angle,-span)
+                angle-=span
+            p.setBrush(QColor("white"))
+            p.drawEllipse(rect.adjusted(size*.25,size*.25,-size*.25,-size*.25))
+            for i,r in enumerate(self.rows):
+                y=35+i*38
+                p.fillRect(QRectF(size+35,y,12,12),QColor(MAU[i%len(MAU)]))
+                p.setPen(QColor("#20354D"))
+                p.drawText(QRectF(size+55,y-6,max(10,w-size-65),30),Qt.AlignmentFlag.AlignVCenter,f"{r['ten']}  {float(r['tong']/total)*100:.1f}%")
+        else:
+            left,right,top,bottom=82,w-16,18,h-40
+            maxv=max(float(r["tong"]) for r in self.rows)
+            for i in range(5):
+                y=bottom-(bottom-top)*i/4
+                p.setPen(QPen(QColor("#DFE8ED")))
+                p.drawLine(int(left),int(y),int(right),int(y))
+                p.setPen(QColor("#536D82"))
+                p.drawText(QRectF(0,y-10,left-7,20),Qt.AlignmentFlag.AlignRight|Qt.AlignmentFlag.AlignVCenter,f"{maxv*i/4/1e6:.2f} tr")
+            dx=(right-left)/len(self.rows)
+            step=max(1,(len(self.rows)+11)//12)
+            for i,r in enumerate(self.rows):
+                bh=(bottom-top)*float(r["tong"])/maxv
+                x=left+i*dx
+                p.fillRect(QRectF(x+dx*.16,bottom-bh,dx*.68,bh),QColor("#008A95"))
+                if i%step==0:
+                    p.drawText(QRectF(x-16,bottom+5,dx+32,25),Qt.AlignmentFlag.AlignCenter,r["ten"])
+        p.end()
+
+class GiaoDienThongKeDoanhThu(QWidget):
+    def __init__(self,nguoi_dung):
+        super().__init__()
+        self.nguoi_dung=nguoi_dung
+        self.service=DichVuThongKeDoanhThu()
+        self.du_lieu=None
+        root=QVBoxLayout(self)
+        root.setContentsMargins(15,15,15,15)
+        title=QLabel("THỐNG KÊ DOANH THU")
+        title.setStyleSheet("font-size:21px;font-weight:700;color:#20354D")
+        root.addWidget(title)
+        hang=QHBoxLayout()
+        self.kieu=QComboBox()
+        for t,k in [("Theo ngày","ngay"),("Theo tháng","thang"),("Theo năm","nam"),("Tùy chọn","tuychon")]:
+            self.kieu.addItem(t,k)
+        self.kieu.setCurrentIndex(1)
+        hang.addWidget(self.kieu)
+        self.ngay=QDateEdit(QDate.currentDate())
+        self.tu=QDateEdit(QDate.currentDate().addDays(-30))
+        self.den=QDateEdit(QDate.currentDate())
+        for o in (self.ngay,self.tu,self.den):
+            o.setCalendarPopup(True)
+            o.setDisplayFormat("dd/MM/yyyy")
+        self.thang=QComboBox()
+        for m in range(1,13):
+            self.thang.addItem(f"Tháng {m}",m)
+        self.thang.setCurrentIndex(date.today().month-1)
+        self.nam=QSpinBox()
+        self.nam.setRange(2000,2199)
+        self.nam.setValue(date.today().year)
+        self.den_label=QLabel("đến")
+        for o in (self.ngay,self.thang,self.nam,self.tu,self.den_label,self.den):
+            hang.addWidget(o)
+        hang.addStretch()
+        b=nut("Thống kê",chinh=True)
+        b.clicked.connect(self.tai)
+        hang.addWidget(b)
+        self.xuat=nut("Xuất Excel")
+        self.xuat.clicked.connect(self.xuat_excel)
+        hang.addWidget(self.xuat)
+        root.addLayout(hang)
+        cuon=QScrollArea()
+        cuon.setWidgetResizable(True)
+        cuon.setFrameShape(QFrame.Shape.NoFrame)
+        than=QWidget()
+        cuon.setWidget(than)
+        bo=QVBoxLayout(than)
+        bo.setContentsMargins(0,4,4,4)
+        self.ky=QLabel()
+        bo.addWidget(self.ky)
+        grid=QGridLayout()
+        self.nhan={}
+        for i,(k,t) in enumerate([("tong","TỔNG DOANH THU"),("luot","LƯỢT ĐÃ THANH TOÁN"),("gui","DOANH THU GỬI XE"),("mat","PHÍ MẤT THẺ")]):
+            card=QFrame()
+            card.setStyleSheet("QFrame {background:white;border:1px solid #DCE6EB;border-radius:8px;} QLabel {border:0;}")
+            box=QVBoxLayout(card)
+            label=QLabel(t)
+            label.setStyleSheet("color:#647F99;font-weight:600")
+            box.addWidget(label)
+            value=QLabel("—")
+            value.setStyleSheet("font-size:22px;font-weight:700;color:#008A95")
+            box.addWidget(value)
+            self.nhan[k]=value
+            grid.addWidget(card,i//2,i%2)
+        bo.addLayout(grid)
+        self.title_bar=QLabel("DOANH THU THEO THỜI GIAN")
+        bo.addWidget(self.title_bar)
+        self.bar=BieuDo()
+        bo.addWidget(self.bar)
+        bo.addWidget(QLabel("DOANH THU THEO LOẠI XE"))
+        self.pie=BieuDo(True)
+        bo.addWidget(self.pie)
+        self.bang=QTableWidget(0,4)
+        self.bang.setHorizontalHeaderLabels(["Loại xe","Lượt đã thanh toán","Doanh thu (VNĐ)","Tỷ trọng"])
+        self.bang.verticalHeader().hide()
+        self.bang.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.bang.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.bang.setMinimumHeight(215)
+        bo.addWidget(self.bang)
+        root.addWidget(cuon,1)
+        self.kieu.currentIndexChanged.connect(self.doi_kieu)
+        self.doi_kieu()
+        self.tai()
+    def doi_kieu(self,*_):
+        k=self.kieu.currentData()
+        self.ngay.setVisible(k=="ngay")
+        self.thang.setVisible(k=="thang")
+        self.nam.setVisible(k in ("thang","nam"))
+        for o in (self.tu,self.den,self.den_label):
+            o.setVisible(k=="tuychon")
+    def tai(self):
+        k=self.kieu.currentData()
+        y,m=self.nam.value(),self.thang.currentData()
+        if k=="ngay":
+            tu=den=self.ngay.date().toPyDate()
+        elif k=="thang":
+            tu,den=date(y,m,1),date(y,m,monthrange(y,m)[1])
+        elif k=="nam":
+            tu,den=date(y,1,1),date(y,12,31)
+        else:
+            tu,den=self.tu.date().toPyDate(),self.den.date().toPyDate()
+        try:
+            self.du_lieu=self.service.thong_ke(self.nguoi_dung,tu,den,k)
+        except Exception as e:
+            QMessageBox.warning(self,"Không thống kê được",str(e))
+            return
+        d=self.du_lieu
+        self.ky.setText(f"Kỳ thống kê: {tu:%d/%m/%Y} – {den:%d/%m/%Y} | Theo thời điểm thanh toán")
+        for key,label in self.nhan.items():
+            label.setText(str(d["tong"][key]) if key=="luot" else tien(d["tong"][key]))
+        self.bar.cap_nhat(d["thoi_gian"])
+        self.pie.cap_nhat(d["loai_xe"])
+        self.bang.setRowCount(len(d["loai_xe"])+1)
+        total=d["tong"]["tong"]
+        for i,r in enumerate(d["loai_xe"]+[d["tong"]]):
+            for j,v in enumerate([r["ten"],r["luot"],tien(r["tong"]),f"{float(r['tong']/total)*100:.1f}%" if total else "0%"]):
+                self.bang.setItem(i,j,QTableWidgetItem(str(v)))
+    def showEvent(self,event):
+        super().showEvent(event)
+        self.tai()
+    def xuat_excel(self):
+        d=self.du_lieu
+        if not d:
+            return
+        path,_=QFileDialog.getSaveFileName(self,"Xuất thống kê doanh thu",f"Doanh_thu_{d['tu']:%Y%m%d}_{d['den']:%Y%m%d}.xlsx","Excel (*.xlsx)")
+        if not path:
+            return
+        if not path.lower().endswith(".xlsx"):
+            path+=".xlsx"
+        try:
+            from openpyxl import Workbook
+            from openpyxl.styles import Font,PatternFill
+            from openpyxl.utils import get_column_letter
+            wb=Workbook()
+            for i,(name,rows) in enumerate([("Tổng hợp doanh thu",[d["tong"]]),("Theo thời gian",d["thoi_gian"]),("Theo loại xe",d["loai_xe"])]):
+                ws=wb.active if i==0 else wb.create_sheet()
+                ws.title=name
+                ws.append([f"Kỳ: {d['tu']:%d/%m/%Y} – {d['den']:%d/%m/%Y}"])
+                ws.append(["Nội dung","Lượt đã thanh toán","Phí gửi xe (VNĐ)","Phí mất thẻ (VNĐ)","Tổng doanh thu (VNĐ)"])
+                for r in rows:
+                    ws.append([r["ten"],r["luot"],r["gui"],r["mat"],r["tong"]])
+                    for col in (3,4,5):
+                        ws.cell(ws.max_row,col).number_format="#,##0"
+                for c in ws[2]:
+                    c.fill=PatternFill("solid",fgColor="008A95")
+                    c.font=Font(bold=True,color="FFFFFF")
+                for j,w in enumerate([38,24,25,25,27],1):
+                    ws.column_dimensions[get_column_letter(j)].width=w
+                ws.freeze_panes="B3"
+                ws.auto_filter.ref=f"A2:E{ws.max_row}"
+            wb.save(path)
+            QMessageBox.information(self,"Đã xuất Excel",path)
+        except Exception as e:
+            QMessageBox.warning(self,"Không xuất được Excel",str(e))
