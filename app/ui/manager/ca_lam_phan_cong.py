@@ -999,7 +999,7 @@ class LichThangPhanCong(QWidget):
                         co_nguoi = bool(cu or de_xuat_nv or chon)
                         bg = mau if co_nguoi else "#F1F3F5"
                         fg = chu if co_nguoi else "#52697C"
-                        vien_ca = "1px solid #C24141" if row and not de_xuat_nv else f"1px solid {chu}" if co_dk else "0"
+                        vien_ca = "1px solid #C24141" if row and not de_xuat_nv else "0"
                         bat_dau = datetime.combine(ngay, ca["GioBatDau"]) <= self.hien_tai
                         if self.theo_vi_tri():
                             duoc = self.da_tai and bool(ma_vt) and (bool(cu) or (not bat_dau and (not self.de_xuat_rows or bool(row))))
