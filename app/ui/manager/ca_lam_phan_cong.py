@@ -2,12 +2,16 @@
 """Giao diện Ca làm & phân công nhân viên."""
 
 import calendar
+import os
+import re
+from urllib.parse import urlsplit
 from datetime import date, datetime, timedelta
 
 from PyQt6.QtCore import QDate, Qt, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QComboBox,
     QDateEdit,
     QDialog,
@@ -357,11 +361,29 @@ class LichThangPhanCong(QWidget):
         hang.addWidget(self.o_vt, 1)
         cot.addLayout(hang)
 
+        hang_link = QHBoxLayout()
+        for khoa, ten in [
+            ("form", "Form đăng ký ca làm"),
+            ("phan_hoi", "Bảng tổng hợp đăng ký"),
+            ("lich", "Lịch làm việc chính thức"),
+        ]:
+            mo = nut(ten)
+            mo.setToolTip("Mở " + ten.lower() + " trong trình duyệt")
+            mo.clicked.connect(lambda checked=False, k=khoa: self.truy_cap_google(k))
+            hang_link.addWidget(mo, 1)
+            sao = nut("Sao chép")
+            sao.setToolTip("Sao chép đường dẫn " + ten.lower())
+            sao.clicked.connect(lambda checked=False, k=khoa: self.truy_cap_google(k, sao_chep=True))
+            hang_link.addWidget(sao)
+        cot.addLayout(hang_link)
+
         hang_nv = QHBoxLayout()
-        nhap = nut("Nhập nguyện vọng & xếp lịch", chinh=True)
+        nhap = nut("Xếp lịch tự động", chinh=True)
+        nhap.setToolTip("Nhập Excel/CSV đăng ký và tự động phân công ca làm")
         nhap.clicked.connect(self.nhap_nguyen_vong)
         hang_nv.addWidget(nhap)
-        self.nut_sync = nut("Đồng bộ lịch Google Sheets")
+        self.nut_sync = nut("Đồng bộ lịch")
+        self.nut_sync.setToolTip("Cập nhật tuần hiện tại và tuần tiếp theo lên Google Sheets")
         self.nut_sync.clicked.connect(self.dong_bo_thu_cong)
         hang_nv.addWidget(self.nut_sync)
         self.nhan_nguyen_vong = QLabel()
@@ -430,6 +452,39 @@ class LichThangPhanCong(QWidget):
             QMessageBox.warning(self, "Không tải được nguyện vọng", str(e))
         self.ve_lich()
 
+    def truy_cap_google(self, khoa, sao_chep=False):
+        try:
+            if khoa == "form":
+                bien = "QLBX_GOOGLE_FORM_PUBLIC_URL"
+                url = os.getenv(bien, "").strip()
+                if not url:
+                    raise ValueError(f"Chưa cấu hình {bien} trong .env. Hãy dùng đường dẫn Form dành cho nhân viên trả lời.")
+                u = urlsplit(url)
+                hop_le = u.scheme == "https" and (
+                    (u.netloc == "forms.gle" and bool(re.fullmatch(r"/[A-Za-z0-9_-]+/?", u.path)))
+                    or (u.netloc == "docs.google.com" and bool(re.fullmatch(r"/forms/(?:u/\d+/)?d/(?:e/)?[A-Za-z0-9_-]+/viewform/?", u.path)))
+                )
+                if not hop_le:
+                    raise ValueError("Đường dẫn Form không hợp lệ. Dùng link trả lời (viewform hoặc forms.gle), không dùng link chỉnh sửa.")
+            else:
+                bien = "QLBX_GOOGLE_RESPONSE_SHEET_ID" if khoa == "phan_hoi" else "QLBX_GOOGLE_SCHEDULE_ID"
+                sid = os.getenv(bien, "").strip()
+                if not re.fullmatch(r"[A-Za-z0-9_-]+", sid):
+                    raise ValueError(f"Chưa cấu hình ID hợp lệ cho {bien} trong .env.")
+                url = f"https://docs.google.com/spreadsheets/d/{sid}/edit"
+            if sao_chep:
+                QApplication.clipboard().setText(url)
+                noi_dung = {
+                    "form": "Đã sao chép link đăng ký ca làm. Có thể gửi cho nhân viên.",
+                    "phan_hoi": "Đã sao chép link tổng hợp đăng ký. Chỉ dùng cho quản lý.",
+                    "lich": "Đã sao chép link lịch chính thức. Chỉ cấp quyền xem cho nhân viên.",
+                }[khoa]
+                QMessageBox.information(self, "Đã sao chép đường dẫn", noi_dung)
+            elif not QDesktopServices.openUrl(QUrl(url)):
+                QMessageBox.information(self, "Mở đường dẫn", "Không mở được trình duyệt. Hãy dùng nút Sao chép.")
+        except ValueError as e:
+            QMessageBox.warning(self, "Chưa cấu hình đường dẫn", str(e))
+
     def dong_bo_thu_cong(self):
         self.dong_bo_sau_luu(thong_bao=True)
 
@@ -464,7 +519,7 @@ class LichThangPhanCong(QWidget):
             hop.setText("Chưa cập nhật được lịch lên Google Sheets.")
             hop.setInformativeText(
                 "Lịch trong cơ sở dữ liệu vẫn được giữ nguyên.\n"
-                "Nhấn Đồng bộ lịch Google Sheets để thử lại."
+                "Nhấn Đồng bộ lịch để thử lại."
             )
             hop.setDetailedText(str(e))
             hop.setStandardButtons(QMessageBox.StandardButton.Ok)
