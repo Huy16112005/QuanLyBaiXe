@@ -11,7 +11,6 @@ from PyQt6.QtCore import QDate, Qt, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QAbstractItemView,
-    QApplication,
     QComboBox,
     QDateEdit,
     QDialog,
@@ -371,10 +370,6 @@ class LichThangPhanCong(QWidget):
             mo.setToolTip("Mở " + ten.lower() + " trong trình duyệt")
             mo.clicked.connect(lambda checked=False, k=khoa: self.truy_cap_google(k))
             hang_link.addWidget(mo, 1)
-            sao = nut("Sao chép")
-            sao.setToolTip("Sao chép đường dẫn " + ten.lower())
-            sao.clicked.connect(lambda checked=False, k=khoa: self.truy_cap_google(k, sao_chep=True))
-            hang_link.addWidget(sao)
         cot.addLayout(hang_link)
 
         hang_nv = QHBoxLayout()
@@ -413,15 +408,6 @@ class LichThangPhanCong(QWidget):
         dieu_huong.addWidget(lam_moi)
         cot.addLayout(dieu_huong)
 
-        chu_thich = QLabel(
-            "Xanh lá: sáng   |   Xanh dương: chiều   |   Tím: đêm"
-            "   |   ✓ Đã lưu   |   Viền đỏ: trùng vị trí"
-            "   |   Xám: chưa phân công"
-        )
-        chu_thich.setWordWrap(True)
-        chu_thich.setStyleSheet("color: #52697C;")
-        cot.addWidget(chu_thich)
-
         self.nhan_loi = QLabel()
         self.nhan_loi.setWordWrap(True)
         self.nhan_loi.setStyleSheet("color: #B42318;")
@@ -433,11 +419,6 @@ class LichThangPhanCong(QWidget):
             self.luoi.setColumnStretch(i, 1)
         cot.addLayout(self.luoi)
 
-        duoi = QHBoxLayout()
-        self.nhan_tong = QLabel()
-        self.nhan_tong.setWordWrap(True)
-        duoi.addWidget(self.nhan_tong, 1)
-        cot.addLayout(duoi)
         cot.addStretch()
 
         self.o_nv.currentIndexChanged.connect(self.doi_nhan_vien)
@@ -452,7 +433,7 @@ class LichThangPhanCong(QWidget):
             QMessageBox.warning(self, "Không tải được nguyện vọng", str(e))
         self.ve_lich()
 
-    def truy_cap_google(self, khoa, sao_chep=False):
+    def truy_cap_google(self, khoa):
         try:
             if khoa == "form":
                 bien = "QLBX_GOOGLE_FORM_PUBLIC_URL"
@@ -472,16 +453,8 @@ class LichThangPhanCong(QWidget):
                 if not re.fullmatch(r"[A-Za-z0-9_-]+", sid):
                     raise ValueError(f"Chưa cấu hình ID hợp lệ cho {bien} trong .env.")
                 url = f"https://docs.google.com/spreadsheets/d/{sid}/edit"
-            if sao_chep:
-                QApplication.clipboard().setText(url)
-                noi_dung = {
-                    "form": "Đã sao chép link đăng ký ca làm. Có thể gửi cho nhân viên.",
-                    "phan_hoi": "Đã sao chép link tổng hợp đăng ký. Chỉ dùng cho quản lý.",
-                    "lich": "Đã sao chép link lịch chính thức. Chỉ cấp quyền xem cho nhân viên.",
-                }[khoa]
-                QMessageBox.information(self, "Đã sao chép đường dẫn", noi_dung)
-            elif not QDesktopServices.openUrl(QUrl(url)):
-                QMessageBox.information(self, "Mở đường dẫn", "Không mở được trình duyệt. Hãy dùng nút Sao chép.")
+            if not QDesktopServices.openUrl(QUrl(url)):
+                QMessageBox.information(self, "Mở đường dẫn", "Không mở được trình duyệt. Đường dẫn:\n" + url)
         except ValueError as e:
             QMessageBox.warning(self, "Chưa cấu hình đường dẫn", str(e))
 
@@ -1058,10 +1031,6 @@ class LichThangPhanCong(QWidget):
         self.nhan_nguyen_vong.setText(
             f"Đã nhập {len(self.nguyen_vong)} tuần" if self.theo_vi_tri() or self.tat_ca_vi_tri() else
             f"Nhân viên đã có phản hồi ở {so_tuan} tuần (dữ liệu cục bộ)."
-        )
-        self.nhan_tong.setText(
-            f"Tất cả vị trí: {sum(len(v) for k,v in chung.items() if k[0].month == self.thang.month)} lượt đã lưu trong tháng" if self.tat_ca_vi_tri() else
-            f"{sum(len(v) for k,v in da_luu.items() if k[0].month == self.thang.month)} ca đã lưu trong tháng"
         )
 
 
