@@ -6,13 +6,12 @@ from app.services.dong_bo_suc_chua import (
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from html import escape
-from pathlib import Path
 import time
 
-from PyQt6.QtCore import Qt, QTimer, QUrl
-from PyQt6.QtGui import QPixmap
+from PyQt6.QtCore import Qt, QTimer
+from app.ui.manager.ca_lam_phan_cong import nut
 from PyQt6.QtWidgets import (
-    QDialog,
+    QDialog, QLineEdit, QComboBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -32,12 +31,11 @@ from app.services.chi_tiet_luot_gui import ChiTietLuotGuiService
 
 TEN_LOAI_XE = {
     "LX01": "Xe máy",
-    "LX02": "Xe buýt",
+    "LX02": "Xe khách",
     "LX03": "Xe tải",
     "LX04": "Xe container",
 }
 
-GOC_DU_AN = Path(__file__).resolve().parents[3]
 
 
 def dinh_dang_ngay(gia_tri, co_giay=False):
@@ -128,7 +126,7 @@ class TheSucChua(QFrame):
         )
 
         self.nhan_da_chiem = QLabel(
-            "Đã chiếm: — chỗ"
+            "Đang sử dụng: — chỗ"
         )
         self.nhan_da_chiem.setStyleSheet(
             "font-size: 12px;"
@@ -199,8 +197,8 @@ class HopThoaiChiTietLuotGui(QDialog):
         self.lay_gio = lay_gio
 
         self.setWindowTitle("Chi tiết lượt gửi")
-        self.resize(850, 610)
-        self.setMinimumSize(690, 520)
+        self.resize(640, 350)
+        self.setMinimumSize(570, 300)
 
         cot = QVBoxLayout(self)
         cot.setContentsMargins(20, 17, 20, 17)
@@ -323,38 +321,7 @@ class HopThoaiChiTietLuotGui(QDialog):
             self.nhan_thoi_gian
         )
 
-        # ===== ẢNH XE =====
-        anh_truoc = (
-            self.luot.get("AnhVaoTruoc")
-            or self.luot.get("AnhTruocVao")
-            or self.luot.get("AnhVao")
-        )
-
-        anh_sau = (
-            self.luot.get("AnhVaoSau")
-            or self.luot.get("AnhSauVao")
-            or self.luot.get("AnhVaoMatSau")
-            or self.luot.get("AnhSauXeVao")
-        )
-
-        hang_anh = QHBoxLayout()
-        hang_anh.setSpacing(12)
-
-        hang_anh.addWidget(
-            self.tao_khung_anh(
-                "ẢNH XE LÚC VÀO",
-                anh_truoc,
-            )
-        )
-
-        hang_anh.addWidget(
-            self.tao_khung_anh(
-                "ẢNH MẶT SAU (NẾU CÓ)",
-                anh_sau,
-            )
-        )
-
-        cot.addLayout(hang_anh, 1)
+        cot.addStretch()
 
         # ===== NÚT ĐÓNG =====
         hang_nut = QHBoxLayout()
@@ -389,104 +356,6 @@ class HopThoaiChiTietLuotGui(QDialog):
 
         self.cap_nhat_dong_ho()
 
-    @staticmethod
-    def doc_pixmap(gia_tri):
-        pixmap = QPixmap()
-
-        if isinstance(gia_tri, memoryview):
-            pixmap.loadFromData(
-                gia_tri.tobytes()
-            )
-
-        elif isinstance(
-            gia_tri,
-            (bytes, bytearray),
-        ):
-            pixmap.loadFromData(
-                bytes(gia_tri)
-            )
-
-        elif (
-            isinstance(gia_tri, str)
-            and gia_tri.strip()
-        ):
-            duong_dan = gia_tri.strip()
-
-            if duong_dan.startswith("file://"):
-                duong_dan = (
-                    QUrl(duong_dan).toLocalFile()
-                )
-
-            tep = Path(
-                duong_dan
-            ).expanduser()
-
-            if not tep.is_absolute():
-                tep = GOC_DU_AN / tep
-
-            if tep.is_file():
-                pixmap.load(str(tep))
-
-        return pixmap
-
-    def tao_khung_anh(
-        self,
-        tieu_de,
-        du_lieu_anh,
-    ):
-        khung = QFrame()
-        khung.setStyleSheet("""
-            QFrame {
-                background: #FAFCFE;
-                border: 1px solid #D7E4EF;
-                border-radius: 8px;
-            }
-        """)
-
-        cot = QVBoxLayout(khung)
-        cot.setContentsMargins(10, 10, 10, 10)
-
-        tieu_de_anh = QLabel(tieu_de)
-        tieu_de_anh.setAlignment(
-            Qt.AlignmentFlag.AlignCenter
-        )
-        tieu_de_anh.setStyleSheet(
-            "border: none;"
-            "color: #536E83;"
-            "font-weight: 700;"
-        )
-        cot.addWidget(tieu_de_anh)
-
-        nhan_anh = QLabel(
-            "Chưa có ảnh trong CSDL"
-        )
-        nhan_anh.setAlignment(
-            Qt.AlignmentFlag.AlignCenter
-        )
-        nhan_anh.setMinimumHeight(145)
-        nhan_anh.setStyleSheet(
-            "border: none;"
-            "color: #879BAB;"
-        )
-
-        anh = self.doc_pixmap(
-            du_lieu_anh
-        )
-
-        if not anh.isNull():
-            nhan_anh.setPixmap(
-                anh.scaled(
-                    360,
-                    185,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-            )
-
-        cot.addWidget(nhan_anh)
-
-        return khung
-
     def cap_nhat_dong_ho(self):
         self.nhan_thoi_gian.setText(
             "Thời gian đang gửi: "
@@ -507,6 +376,9 @@ class GiaoDienTongQuan(QWidget):
         self.dich_vu = TongQuanBaiService()
 
         self.loai_dang_loc = None
+        self.trang = 1
+        self.tong_trang = 1
+        self.kich_thuoc_trang = 25
         self.tat_ca_xe = []
         self.xe_hien_thi = []
 
@@ -633,16 +505,31 @@ class GiaoDienTongQuan(QWidget):
             "font-weight: 700;"
         )
 
-        cot.addWidget(tieu_de_bang)
+        hang_loc = QHBoxLayout()
+        hang_loc.addWidget(tieu_de_bang)
+        hang_loc.addStretch()
+        self.o_tim = QLineEdit()
+        self.o_tim.setPlaceholderText("Tìm biển số xe...")
+        self.o_tim.setClearButtonEnabled(True)
+        self.o_tim.setMinimumHeight(30)
+        self.o_tim.textChanged.connect(self.loc_bien_so)
+        hang_loc.addWidget(self.o_tim, 1)
+        self.o_loai = QComboBox()
+        self.o_loai.addItem("Tất cả loại xe", None)
+        for ma, ten in TEN_LOAI_XE.items():
+            self.o_loai.addItem(ten, ma)
+        self.o_loai.setMinimumHeight(30)
+        self.o_loai.currentIndexChanged.connect(lambda _: self.chon_loai(self.o_loai.currentData()))
+        hang_loc.addWidget(self.o_loai)
+        cot.addLayout(hang_loc)
 
         self.bang_xe = QTableWidget()
 
-        self.bang_xe.setColumnCount(7)
+        self.bang_xe.setColumnCount(6)
         self.bang_xe.setHorizontalHeaderLabels([
             "Biển số",
             "Loại xe",
             "Khu vực",
-            "Chỗ đỗ",
             "Giờ vào",
             "Thời gian đang gửi",
             "Tiền tạm tính",
@@ -673,7 +560,7 @@ class GiaoDienTongQuan(QWidget):
 
         # SỬA LỖI: không dùng "cot" làm biến vòng lặp.
         # "cot" đang là QVBoxLayout của giao diện.
-        for chi_so_cot in range(6):
+        for chi_so_cot in range(5):
             self.bang_xe.horizontalHeaderItem(
                 chi_so_cot
             ).setTextAlignment(
@@ -683,7 +570,7 @@ class GiaoDienTongQuan(QWidget):
 
         # Tiền tạm tính căn phải.
         self.bang_xe.horizontalHeaderItem(
-            6
+            5
         ).setTextAlignment(
             Qt.AlignmentFlag.AlignRight
             | Qt.AlignmentFlag.AlignVCenter
@@ -698,7 +585,6 @@ class GiaoDienTongQuan(QWidget):
             125,
             115,
             158,
-            105,
             155,
             220,
             142,
@@ -713,7 +599,7 @@ class GiaoDienTongQuan(QWidget):
             )
 
         header.setSectionResizeMode(
-            5,
+            4,
             QHeaderView.ResizeMode.Stretch,
         )
 
@@ -744,6 +630,19 @@ class GiaoDienTongQuan(QWidget):
 
         # "cot" vẫn là QVBoxLayout nên không còn lỗi addWidget.
         cot.addWidget(self.bang_xe, 1)
+        hang_trang = QHBoxLayout()
+        self.nhan_so_trang = QLabel("Hiển thị 0–0 / 0 xe")
+        hang_trang.addWidget(self.nhan_so_trang)
+        hang_trang.addStretch()
+        self.nut_truoc = nut("‹ Trước")
+        self.nut_truoc.clicked.connect(lambda: self.doi_trang(-1))
+        hang_trang.addWidget(self.nut_truoc)
+        self.nhan_trang = QLabel("1/1")
+        hang_trang.addWidget(self.nhan_trang)
+        self.nut_sau = nut("Sau ›")
+        self.nut_sau.clicked.connect(lambda: self.doi_trang(1))
+        hang_trang.addWidget(self.nut_sau)
+        cot.addLayout(hang_trang)
 
         self.nhan_trang_thai = QLabel(
             "Nhấp đúp một xe để xem chi tiết lượt gửi."
@@ -803,16 +702,16 @@ class GiaoDienTongQuan(QWidget):
                 if row is None:
                     the.nhan_so_cho.setText("—")
                     the.nhan_da_chiem.setText(
-                        "Đã chiếm: — chỗ"
+                        "Đang sử dụng: — chỗ"
                     )
                 else:
                     the.nhan_so_cho.setText(
                         f"{row['ChoTrong']}/"
-                        f"{row['TongCho']}"
+                        f"{row['TongCho']} chỗ trống"
                     )
 
                     the.nhan_da_chiem.setText(
-                        f"Đã chiếm: "
+                        f"Đang sử dụng: "
                         f"{row['ChoDaChiem']} chỗ"
                     )
 
@@ -855,29 +754,28 @@ class GiaoDienTongQuan(QWidget):
                 ma_loai == self.loai_dang_loc
             )
 
-        # Chỉ lọc dữ liệu trong bộ nhớ.
-        self.xe_hien_thi = [
-            xe
-            for xe in self.tat_ca_xe
-            if (
-                self.loai_dang_loc is None
-                or xe["MaLoai"] == self.loai_dang_loc
-            )
+        # Loc bien so bo qua dau cham, gach noi va khoang trang.
+        def chuan(s):
+            return "".join(c for c in str(s or "").upper() if c.isalnum())
+        tu_khoa = chuan(self.o_tim.text())
+        ds = [
+            xe for xe in self.tat_ca_xe
+            if (self.loai_dang_loc is None or xe["MaLoai"] == self.loai_dang_loc)
+            and tu_khoa in chuan(xe.get("BienSoVao"))
         ]
-
-        tong = len(self.tat_ca_xe)
-
-        if self.loai_dang_loc:
-            self.nhan_so_xe.setText(
-                f"Xe đang gửi: {tong}"
-                f" | Đang lọc "
-                f"{TEN_LOAI_XE[self.loai_dang_loc]}: "
-                f"{len(self.xe_hien_thi)} xe"
-            )
-        else:
-            self.nhan_so_xe.setText(
-                f"Xe đang gửi: {tong}"
-            )
+        tong_loc = len(ds)
+        self.tong_trang = max(1, (tong_loc + self.kich_thuoc_trang - 1)//self.kich_thuoc_trang)
+        self.trang = max(1, min(self.trang, self.tong_trang))
+        bo = (self.trang-1)*self.kich_thuoc_trang
+        self.xe_hien_thi = ds[bo:bo+self.kich_thuoc_trang]
+        self.nhan_so_xe.setText(f"Xe đang gửi: {len(self.tat_ca_xe)}" +
+            (f" | Kết quả lọc: {tong_loc} xe" if self.loai_dang_loc or tu_khoa else ""))
+        dau = bo+1 if tong_loc else 0
+        cuoi = bo+len(self.xe_hien_thi) if tong_loc else 0
+        self.nhan_so_trang.setText(f"Hiển thị {dau}–{cuoi} / {tong_loc} xe")
+        self.nhan_trang.setText(f"{self.trang}/{self.tong_trang}")
+        self.nut_truoc.setEnabled(self.trang > 1)
+        self.nut_sau.setEnabled(self.trang < self.tong_trang)
 
         self.bang_xe.setRowCount(
             len(self.xe_hien_thi)
@@ -899,7 +797,6 @@ class GiaoDienTongQuan(QWidget):
                     )
                 ),
                 xe.get("TenKhu") or "—",
-                xe.get("MaCho") or "—",
                 dinh_dang_ngay(
                     xe.get("GioVao")
                 ),
@@ -920,7 +817,7 @@ class GiaoDienTongQuan(QWidget):
                 )
 
                 # ===== CĂN DỮ LIỆU =====
-                if chi_so_cot < 6:
+                if chi_so_cot < 5:
                     item.setTextAlignment(
                         Qt.AlignmentFlag.AlignCenter
                         | Qt.AlignmentFlag.AlignVCenter
@@ -939,7 +836,7 @@ class GiaoDienTongQuan(QWidget):
                     )
 
                 # Chú thích tiền tạm tính.
-                if chi_so_cot == 6:
+                if chi_so_cot == 5:
                     if xe.get("TienTamThu") is None:
                         item.setToolTip(
                             xe.get("LoiTinhPhi")
@@ -961,11 +858,21 @@ class GiaoDienTongQuan(QWidget):
 
     def chon_loai(self, ma_loai):
         self.loai_dang_loc = ma_loai
+        self.o_loai.blockSignals(True)
+        self.o_loai.setCurrentIndex(max(0, self.o_loai.findData(ma_loai)))
+        self.o_loai.blockSignals(False)
+        self.trang = 1
+        self.hien_thi_bang()
+
+    def loc_bien_so(self, *_):
+        self.trang = 1
+        self.hien_thi_bang()
+
+    def doi_trang(self, buoc):
+        self.trang += buoc
         self.hien_thi_bang()
 
     def lam_moi(self):
-        # Bỏ bộ lọc và tải lại tất cả xe.
-        self.loai_dang_loc = None
         self.tai_du_lieu()
 
     def cap_nhat_thoi_gian(self):
@@ -976,7 +883,7 @@ class GiaoDienTongQuan(QWidget):
         ):
             item = self.bang_xe.item(
                 hang,
-                5,
+                4,
             )
 
             if item is not None:
