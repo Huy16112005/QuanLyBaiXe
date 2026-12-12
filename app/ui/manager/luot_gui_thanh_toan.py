@@ -1,11 +1,14 @@
 """Quản lý tra cứu lượt gửi và thanh toán, chỉ xem (không thu tiền)."""
 
-import csv
+from html import escape
+from pathlib import Path
 from datetime import datetime
 from decimal import Decimal
 
 from PyQt6.QtCore import Qt, QDate
-from PyQt6.QtGui import QColor
+from PyQt6.QtGui import QColor, QTextDocument, QPageSize, QPageLayout, QPdfWriter
+from PyQt6.QtCore import QMarginsF
+from app.ui.manager.ca_lam_phan_cong import nut
 from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog,
     QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
@@ -72,7 +75,6 @@ class HopThoaiLichSuLuotGui(QDialog):
             ("Biển số ra", luot.get("BienSoRa")),
             ("Loại xe", luot.get("TenLoai") or luot.get("MaLoai")),
             ("Mã thẻ RFID", luot.get("MaRFID") or luot.get("MaThe")),
-            ("Chỗ đậu", luot.get("MaCho")),
             ("Khu vực", luot.get("TenKhu")),
             ("Giờ vào", hien_ngay(luot.get("GioVao"))),
             ("Giờ ra", hien_ngay(luot.get("GioRa"))),
@@ -100,7 +102,54 @@ class HopThoaiLichSuLuotGui(QDialog):
         cot.addWidget(cuon)
         nut_dong = QPushButton("Đóng")
         nut_dong.clicked.connect(self.accept)
-        cot.addWidget(nut_dong, alignment=Qt.AlignmentFlag.AlignRight)
+        hang = QHBoxLayout()
+        hang.addStretch()
+        if luot.get("TrangThai") == "DaRa" and luot.get("SoTien") is not None:
+            in_phieu = nut("Xuất phiếu thanh toán", chinh=True)
+            in_phieu.clicked.connect(lambda: self.xuat_phieu(luot))
+            hang.addWidget(in_phieu)
+        hang.addWidget(nut_dong)
+        cot.addLayout(hang)
+
+    def xuat_phieu(self, luot):
+        if luot.get("TrangThai") != "DaRa" or luot.get("SoTien") is None:
+            return
+        ma = "".join(c if c.isalnum() else "_" for c in str(luot["MaLuot"]))
+        path, _ = QFileDialog.getSaveFileName(self, "Xuất phiếu thanh toán", f"Phieu_thanh_toan_{ma}.pdf", "PDF (*.pdf)")
+        if not path:
+            return
+        if not path.lower().endswith(".pdf"):
+            path += ".pdf"
+        try:
+            tong = Decimal(str(luot["SoTien"]))
+            mat = Decimal(str(luot.get("PhiMatThe") or 0))
+            rows = [
+                ("Mã lượt gửi", luot["MaLuot"]),
+                ("Biển số", luot.get("BienSoVao")),
+                ("Loại xe", luot.get("TenLoai")),
+                ("Giờ vào", hien_ngay(luot.get("GioVao"))),
+                ("Giờ ra", hien_ngay(luot.get("GioRa"))),
+                ("Thời gian gửi", hien_thoi_luong(luot.get("GioVao"), luot.get("GioRa"))),
+                ("Nhân viên thu tiền", luot.get("NhanVienThu")),
+                ("Phí gửi xe", hien_tien(tong-mat)),
+                ("Phí mất thẻ", hien_tien(mat)),
+                ("TỔNG TIỀN ĐÃ THANH TOÁN", hien_tien(tong)),
+            ]
+            body = "".join(f"<tr><td style='padding:4px'>{escape(str(k))}</td><td style='padding:4px'>{escape(str(v if v is not None else '—'))}</td></tr>" for k,v in rows)
+            doc = QTextDocument()
+            doc.setHtml("<html><body style='font-family:Arial;font-size:10pt'><h3 align='center'>BÃI GIỮ XE QUA ĐÊM</h3><h2 align='center'>PHIẾU THANH TOÁN</h2><p align='center'>Bản trích xuất từ lịch sử giao dịch</p><hr><table width='100%' cellspacing='0'>" + body + "</table><hr><p align='center'>Cảm ơn quý khách!</p><p>Phiếu xác nhận khoản tiền đã thu, không phải hóa đơn thuế.</p></body></html>")
+            pdf = QPdfWriter(path)
+            pdf.setPageSize(QPageSize(QPageSize.PageSizeId.A5))
+            pdf.setPageMargins(QMarginsF(12,12,12,12), QPageLayout.Unit.Millimeter)
+            pdf.setResolution(144)
+            pdf.setTitle("Phiếu thanh toán gửi xe")
+            doc.print(pdf)
+            del pdf
+            if not Path(path).is_file() or not Path(path).stat().st_size:
+                raise RuntimeError("Không tạo được PDF.")
+            QMessageBox.information(self, "Đã xuất phiếu", path)
+        except Exception as exc:
+            QMessageBox.warning(self, "Không xuất được phiếu", str(exc))
 
 
 class GiaoDienLuotGuiThanhToan(QWidget):
@@ -109,6 +158,10 @@ class GiaoDienLuotGuiThanhToan(QWidget):
         self.nguoi_dung = nguoi_dung
         self.dich_vu = TraCuuLuotGuiService()
         self.du_lieu = []
+        self.trang = 1
+        self.tong_trang = 1
+        self.ket_qua = {}
+        self.bo_loc = {}
         self.tao_giao_dien()
         self.tai_du_lieu()
 
@@ -141,7 +194,7 @@ class GiaoDienLuotGuiThanhToan(QWidget):
         for ten, ma in [("Tất cả lượt gửi", ""), ("Đang gửi", "DangGui"), ("Đã ra", "DaRa")]:
             self.o_trang_thai.addItem(ten, ma)
         self.o_loai_xe = QComboBox()
-        for ten, ma in [("Tất cả xe", ""), ("Xe máy", "LX01"), ("Xe khách/buýt", "LX02"),
+        for ten, ma in [("Tất cả xe", ""), ("Xe máy", "LX01"), ("Xe khách", "LX02"),
                         ("Xe tải", "LX03"), ("Xe container", "LX04")]:
             self.o_loai_xe.addItem(ten, ma)
         for o in (self.o_trang_thai, self.o_loai_xe):
@@ -150,9 +203,14 @@ class GiaoDienLuotGuiThanhToan(QWidget):
         cot.addLayout(hang_loc)
 
         hang_ngay = QHBoxLayout()
-        self.chon_ngay = QCheckBox("Lọc theo ngày vào")
+        self.chon_ngay = QCheckBox("Lọc thời gian")
         self.chon_ngay.toggled.connect(self.bat_tat_ngay)
         hang_ngay.addWidget(self.chon_ngay)
+        self.o_kieu_ngay = QComboBox()
+        self.o_kieu_ngay.addItem("Ngày vào", "vao")
+        self.o_kieu_ngay.addItem("Ngày ra", "ra")
+        self.o_kieu_ngay.setEnabled(False)
+        hang_ngay.addWidget(self.o_kieu_ngay)
         self.tu_ngay = QDateEdit()
         self.tu_ngay.setCalendarPopup(True)
         self.tu_ngay.setDisplayFormat("dd/MM/yyyy")
@@ -167,6 +225,9 @@ class GiaoDienLuotGuiThanhToan(QWidget):
         hang_ngay.addWidget(self.den_ngay)
         self.tu_ngay.setEnabled(False)
         self.den_ngay.setEnabled(False)
+        self.o_kieu_ngay.currentIndexChanged.connect(self.tai_du_lieu)
+        self.tu_ngay.dateChanged.connect(self.tai_du_lieu)
+        self.den_ngay.dateChanged.connect(self.tai_du_lieu)
         hang_ngay.addStretch()
         self.nut_lam_moi = QPushButton("Làm mới")
         self.nut_lam_moi.clicked.connect(self.tai_du_lieu)
@@ -181,7 +242,7 @@ class GiaoDienLuotGuiThanhToan(QWidget):
         self.bang = QTableWidget(0, 8)
         self.bang.setHorizontalHeaderLabels([
             "Biển số", "Loại xe", "Giờ vào", "Giờ ra",
-            "Khu vực / Chỗ", "Trạng thái", "Thanh toán", "Số tiền",
+            "Khu vực", "Trạng thái", "Thanh toán", "Số tiền",
         ])
         self.bang.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.bang.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -199,8 +260,16 @@ class GiaoDienLuotGuiThanhToan(QWidget):
         self.nhan_gioi_han = QLabel("Nhấp đúp một dòng để xem chi tiết.")
         self.nhan_gioi_han.setStyleSheet("color: #728295;")
         hang_duoi.addWidget(self.nhan_gioi_han, 1)
-        self.nut_xuat = QPushButton("Xuất CSV")
-        self.nut_xuat.clicked.connect(self.xuat_csv)
+        self.nut_truoc = nut("‹ Trước")
+        self.nut_truoc.clicked.connect(lambda: self.doi_trang(-1))
+        hang_duoi.addWidget(self.nut_truoc)
+        self.nhan_trang = QLabel("1/1")
+        hang_duoi.addWidget(self.nhan_trang)
+        self.nut_sau = nut("Sau ›")
+        self.nut_sau.clicked.connect(lambda: self.doi_trang(1))
+        hang_duoi.addWidget(self.nut_sau)
+        self.nut_xuat = nut("Xuất Excel", chinh=True)
+        self.nut_xuat.clicked.connect(self.xuat_excel)
         hang_duoi.addWidget(self.nut_xuat)
         self.nut_chi_tiet = QPushButton("Xem chi tiết")
         self.nut_chi_tiet.clicked.connect(self.mo_chi_tiet)
@@ -210,20 +279,31 @@ class GiaoDienLuotGuiThanhToan(QWidget):
     def bat_tat_ngay(self, bat):
         self.tu_ngay.setEnabled(bat)
         self.den_ngay.setEnabled(bat)
+        self.o_kieu_ngay.setEnabled(bat)
         self.tai_du_lieu()
 
     def tai_du_lieu(self, *_):
+        tu = self.tu_ngay.date().toPyDate() if self.chon_ngay.isChecked() else None
+        den = self.den_ngay.date().toPyDate() if self.chon_ngay.isChecked() else None
+        self.bo_loc = dict(tu_khoa=self.o_tim.text(), trang_thai=self.o_trang_thai.currentData() or "",
+                           ma_loai=self.o_loai_xe.currentData() or "", tu_ngay=tu, den_ngay=den,
+                           theo_ngay=self.o_kieu_ngay.currentData())
+        self._tai_trang(1)
+
+    def doi_trang(self, buoc):
+        self._tai_trang(self.trang + buoc)
+
+    def _tai_trang(self, trang):
         try:
-            tu = self.tu_ngay.date().toPyDate() if self.chon_ngay.isChecked() else None
-            den = self.den_ngay.date().toPyDate() if self.chon_ngay.isChecked() else None
-            self.du_lieu = self.dich_vu.tim_kiem(
-                self.nguoi_dung,
-                tu_khoa=self.o_tim.text(),
-                trang_thai=self.o_trang_thai.currentData() or "",
-                ma_loai=self.o_loai_xe.currentData() or "",
-                tu_ngay=tu, den_ngay=den,
-            )
+            self.ket_qua = self.dich_vu.tim_kiem(self.nguoi_dung, **self.bo_loc, trang=trang)
+            self.du_lieu = self.ket_qua["danh_sach"]
+            self.trang = self.ket_qua["trang"]
+            self.tong_trang = self.ket_qua["tong_trang"]
         except Exception as loi:
+            self.du_lieu = []
+            self.ket_qua = {}
+            self.trang = self.tong_trang = 1
+            self.hien_thi_du_lieu()
             QMessageBox.warning(self, "Không tra cứu được", str(loi))
             return
         self.hien_thi_du_lieu()
@@ -240,7 +320,7 @@ class GiaoDienLuotGuiThanhToan(QWidget):
                 dong.get("TenLoai") or dong.get("MaLoai") or "—",
                 hien_ngay(dong.get("GioVao")),
                 hien_ngay(dong.get("GioRa")),
-                " / ".join(filter(None, [dong.get("TenKhu"), dong.get("MaCho")])) or "—",
+                dong.get("TenKhu") or "—",
                 trang_thai, ttoan, hien_tien(dong.get("SoTien")),
             ]
             for j, gia_tri in enumerate(cot):
@@ -253,20 +333,17 @@ class GiaoDienLuotGuiThanhToan(QWidget):
                     muc.setForeground(QColor("#08756E"))
                 self.bang.setItem(i, j, muc)
 
-        dang_gui = sum(1 for d in self.du_lieu if d.get("TrangThai") == "DangGui")
-        da_ra = sum(1 for d in self.du_lieu if d.get("TrangThai") == "DaRa")
-        da_thu = sum(1 for d in self.du_lieu if d.get("TrangThai") == "DaRa" and d.get("SoTien") is not None)
-        tong_tien = sum((Decimal(str(d.get("SoTien") or 0)) for d in self.du_lieu), Decimal("0"))
+        tong = self.ket_qua.get("tong", 0)
         self.nhan_thong_ke.setText(
-            f"Đang hiển thị {len(self.du_lieu)} lượt   |   "
-            f"Đang gửi: {dang_gui}   |   Đã ra: {da_ra}   |   "
-            f"Đã thu: {da_thu}   |   Tổng đã thu: {hien_tien(tong_tien)}"
+            f"Tổng lượt gửi: {tong}   |   Đang gửi: {self.ket_qua.get('dang_gui', 0)}   |   Đã ra: {self.ket_qua.get('da_ra', 0)}"
         )
-        self.nhan_gioi_han.setText(
-            f"Chỉ hiển thị tối đa {self.dich_vu.GIOI_HAN} lượt mới nhất theo bộ lọc. "
-            "Nhấp đúp dòng để xem chi tiết."
-        )
-        self.nut_xuat.setEnabled(bool(self.du_lieu))
+        dau = (self.trang-1)*self.dich_vu.GIOI_HAN+1 if self.du_lieu else 0
+        cuoi = dau+len(self.du_lieu)-1 if self.du_lieu else 0
+        self.nhan_gioi_han.setText(f"Hiển thị {dau}–{cuoi} / {tong} lượt")
+        self.nhan_trang.setText(f"{self.trang}/{self.tong_trang}")
+        self.nut_truoc.setEnabled(self.trang > 1)
+        self.nut_sau.setEnabled(self.trang < self.tong_trang)
+        self.nut_xuat.setEnabled(bool(tong))
         self.nut_chi_tiet.setEnabled(bool(self.du_lieu))
 
     def mo_chi_tiet(self, *_):
@@ -281,31 +358,45 @@ class GiaoDienLuotGuiThanhToan(QWidget):
         # Cập nhật khi chuyển từ trang khác về lịch sử lượt gửi.
         self.tai_du_lieu()
 
-    def xuat_csv(self):
-        if not self.du_lieu:
+    def xuat_excel(self):
+        if not self.ket_qua.get("tong"):
             return
-        duong_dan, _ = QFileDialog.getSaveFileName(
-            self, "Xuất lịch sử lượt gửi", "lich_su_luot_gui.csv", "CSV (*.csv)"
-        )
-        if not duong_dan:
+        path, _ = QFileDialog.getSaveFileName(self, "Xuất lịch sử lượt gửi", "Lich_su_luot_gui.xlsx", "Excel (*.xlsx)")
+        if not path:
             return
-        if not duong_dan.lower().endswith(".csv"):
-            duong_dan += ".csv"
+        if not path.lower().endswith(".xlsx"):
+            path += ".xlsx"
         try:
-            with open(duong_dan, "w", encoding="utf-8-sig", newline="") as tep:
-                writer = csv.writer(tep)
-                writer.writerow(["Mã lượt", "Biển số vào", "Loại xe", "Chỗ đậu", "Khu vực",
-                                 "Giờ vào", "Giờ ra", "Trạng thái", "Phí mất thẻ", "Số tiền"])
-                for d in self.du_lieu:
-                    def an_toan(v):
-                        s = str(v) if v is not None else ""
-                        return "'" + s if s.lstrip().startswith(("=", "+", "-", "@")) else s
-                    writer.writerow([an_toan(d.get("MaLuot")), an_toan(d.get("BienSoVao")),
-                                     an_toan(d.get("TenLoai") or d.get("MaLoai")), an_toan(d.get("MaCho")),
-                                     an_toan(d.get("TenKhu")), hien_ngay(d.get("GioVao")),
-                                     hien_ngay(d.get("GioRa")), an_toan(d.get("TrangThai")),
-                                     d.get("PhiMatThe") or 0,
-                                     d.get("SoTien") or 0])
-            QMessageBox.information(self, "Đã xuất", f"Đã lưu danh sách đang hiển thị vào:\n{duong_dan}")
-        except OSError as loi:
-            QMessageBox.warning(self, "Lỗi xuất CSV", str(loi))
+            from openpyxl import Workbook
+            from openpyxl.styles import Font, PatternFill
+            from openpyxl.utils import get_column_letter
+            rows = self.dich_vu.tim_kiem(self.nguoi_dung, **self.bo_loc, xuat=True)
+            wb = Workbook()
+            ws = wb.active
+            ws.title = "Lượt gửi"
+            ws.append(["Mã lượt", "Biển số", "Loại xe", "Khu vực", "Giờ vào", "Giờ ra", "Trạng thái", "Thanh toán", "Phí mất thẻ (VNĐ)", "Số tiền (VNĐ)"])
+            for d in rows:
+                paid = d.get("TrangThai") == "DaRa" and d.get("SoTien") is not None
+                ws.append([None,None,None,None,d.get("GioVao"),d.get("GioRa"),
+                           "Đã ra" if d.get("TrangThai") == "DaRa" else "Đang gửi",
+                           "Đã thanh toán" if paid else "Chưa thanh toán",
+                           d.get("PhiMatThe") if paid else None,d.get("SoTien") if paid else None])
+                n=ws.max_row
+                for j,v in enumerate([d.get("MaLuot"),d.get("BienSoVao"),d.get("TenLoai") or d.get("MaLoai"),d.get("TenKhu")],1):
+                    cell=ws.cell(n,j,str(v or ""))
+                    cell.data_type="s"
+                for j in (5,6):
+                    ws.cell(n,j).number_format="dd/mm/yyyy hh:mm"
+                for j in (9,10):
+                    ws.cell(n,j).number_format="#,##0"
+            for c in ws[1]:
+                c.fill=PatternFill("solid",fgColor="008A95")
+                c.font=Font(bold=True,color="FFFFFF")
+            for j,w in enumerate([26,16,20,24,24,24,16,22,24,22],1):
+                ws.column_dimensions[get_column_letter(j)].width=w
+            ws.freeze_panes="C2"
+            ws.auto_filter.ref=ws.dimensions
+            wb.save(path)
+            QMessageBox.information(self,"Đã xuất",f"Đã xuất {len(rows)} lượt theo bộ lọc vào:\n{path}")
+        except Exception as exc:
+            QMessageBox.warning(self,"Không xuất được Excel",str(exc))
