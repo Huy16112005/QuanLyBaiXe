@@ -11,7 +11,7 @@ class LoiTraCuuLuotGui(Exception):
 
 
 class TraCuuLuotGuiService:
-    GIOI_HAN = 500
+    GIOI_HAN = 25
 
     @staticmethod
     def _kiem_tra_quyen(session, nguoi_dung):
@@ -37,8 +37,10 @@ class TraCuuLuotGuiService:
             raise LoiTraCuuLuotGui("Phiên quản lý không hợp lệ hoặc đã bị khóa.")
 
     def tim_kiem(self, nguoi_dung, tu_khoa="", trang_thai="",
-                 ma_loai="", tu_ngay=None, den_ngay=None):
-        """Trả về tối đa 500 lượt mới nhất theo bộ lọc; không sửa dữ liệu."""
+                 ma_loai="", tu_ngay=None, den_ngay=None, *, theo_ngay="vao", trang=1, xuat=False):
+        """Tra cứu theo trang hoặc lấy toàn bộ dữ liệu để xuất Excel."""
+        if theo_ngay not in ("vao", "ra"):
+            raise LoiTraCuuLuotGui("Kiểu ngày không hợp lệ.")
         if trang_thai not in ("", "DangGui", "DaRa"):
             raise LoiTraCuuLuotGui("Trạng thái lượt gửi không hợp lệ.")
         if ma_loai not in ("", "LX01", "LX02", "LX03", "LX04"):
@@ -74,12 +76,14 @@ class TraCuuLuotGuiService:
             dieu_kien.append('lg."MaLoai" = :ma_loai')
             tham_so["ma_loai"] = ma_loai
         if tu_ngay is not None:
-            dieu_kien.append('lg."GioVao" >= :tu_gio AND lg."GioVao" < :den_gio')
+            cot_ngay = 'lg."GioRa"' if theo_ngay == "ra" else 'lg."GioVao"'
+            dieu_kien.append(f'{cot_ngay} >= :tu_gio AND {cot_ngay} < :den_gio')
             tham_so["tu_gio"] = datetime.combine(tu_ngay, time.min)
             tham_so["den_gio"] = datetime.combine(den_ngay + timedelta(days=1), time.min)
 
         where_sql = "WHERE " + " AND ".join(dieu_kien) if dieu_kien else ""
 
+        cot_sap_xep = 'lg."GioRa"' if theo_ngay == "ra" and tu_ngay is not None else 'lg."GioVao"'
         sql = f'''
             SELECT
                 lg."MaLuot", lg."BienSoVao", lg."MaLoai",
@@ -101,10 +105,22 @@ class TraCuuLuotGuiService:
             LEFT JOIN "NHAN_VIEN" nv_thu ON nv_thu."MaNV" = lg."MaNVThu"
             LEFT JOIN "BIEN_BAN_MAT_THE" bb ON bb."MaLuot" = lg."MaLuot"
             {where_sql}
-            ORDER BY lg."GioVao" DESC, lg."MaLuot" DESC
-            LIMIT :gioi_han
+            ORDER BY {cot_sap_xep} DESC, lg."MaLuot" DESC
         '''
 
         with SessionLocal() as session:
             self._kiem_tra_quyen(session, nguoi_dung)
-            return [dict(d) for d in session.execute(text(sql), tham_so).mappings().all()]
+            if xuat:
+                return [dict(d) for d in session.execute(text(sql), tham_so).mappings()]
+            # Dem tren toan bo ket qua loc, khong phu thuoc trang hien thi.
+            dem = session.execute(text(f"""
+                SELECT COUNT(*) AS tong,
+                    COUNT(*) FILTER (WHERE lg."TrangThai"='DangGui') AS dang_gui,
+                    COUNT(*) FILTER (WHERE lg."TrangThai"='DaRa') AS da_ra
+                FROM "LUOT_GUI" lg {where_sql}
+            """), tham_so).mappings().one()
+            tong_trang = max(1, (dem["tong"] + self.GIOI_HAN - 1)//self.GIOI_HAN)
+            trang = min(max(1, int(trang)), tong_trang)
+            tham_so["bo"] = (trang-1)*self.GIOI_HAN
+            rows = [dict(d) for d in session.execute(text(sql+" LIMIT :gioi_han OFFSET :bo"), tham_so).mappings()]
+            return {"danh_sach": rows, "trang": trang, "tong_trang": tong_trang, **dict(dem)}
