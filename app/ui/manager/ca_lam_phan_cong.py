@@ -4,7 +4,8 @@
 import calendar
 from datetime import date, datetime, timedelta
 
-from PyQt6.QtCore import QDate, Qt
+from PyQt6.QtCore import QDate, Qt, QUrl
+from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -450,10 +451,36 @@ class LichThangPhanCong(QWidget):
             url = dong_bo_tuan(self.service, tuan)
             self.nhan_nguyen_vong.setText(f"Đã đồng bộ tuần {tuan:%d/%m/%Y}")
             if thong_bao:
-                QMessageBox.information(self, "Đã đồng bộ", url)
+                hop = QMessageBox(self)
+                hop.setIcon(QMessageBox.Icon.Information)
+                hop.setWindowTitle("Đồng bộ thành công")
+                hop.setText("Đã cập nhật lịch làm việc chính thức lên Google Sheets.")
+                cuoi = tuan + timedelta(days=6)
+                hop.setInformativeText(
+                    f"Tuần: {tuan:%d/%m/%Y} – {cuoi:%d/%m/%Y}\n"
+                    "Nhân viên có thể xem lịch mới nhất trên bảng tính đã được chia sẻ."
+                )
+                mo = hop.addButton("Mở Google Sheets", QMessageBox.ButtonRole.ActionRole)
+                dong = hop.addButton("Đóng", QMessageBox.ButtonRole.RejectRole)
+                hop.setDefaultButton(dong)
+                hop.exec()
+                if hop.clickedButton() == mo:
+                    if not QDesktopServices.openUrl(QUrl(url)):
+                        QMessageBox.information(self, "Mở bảng tính", "Không mở được trình duyệt. Đường dẫn:\n" + url)
         except Exception as e:
-            QMessageBox.warning(self, "Chưa đồng bộ Google Sheets",
-                "Lịch trong CSDL vẫn được giữ nguyên. Hãy dùng nút Đồng bộ lịch Google Sheets để thử lại.\n" + str(e))
+            hop = QMessageBox(self)
+            hop.setIcon(QMessageBox.Icon.Warning)
+            hop.setWindowTitle("Đồng bộ chưa thành công")
+            hop.setText("Chưa cập nhật được lịch lên Google Sheets.")
+            cuoi = tuan + timedelta(days=6)
+            hop.setInformativeText(
+                f"Tuần: {tuan:%d/%m/%Y} – {cuoi:%d/%m/%Y}\n"
+                "Lịch trong cơ sở dữ liệu vẫn được giữ nguyên.\n"
+                "Nhấn Đồng bộ lịch Google Sheets để thử lại."
+            )
+            hop.setDetailedText(str(e))
+            hop.setStandardButtons(QMessageBox.StandardButton.Ok)
+            hop.exec()
 
     def nhap_nguyen_vong(self):
         if self.da_chon:
