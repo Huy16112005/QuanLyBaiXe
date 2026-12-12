@@ -31,7 +31,7 @@ from PyQt6.QtWidgets import (
 )
 
 from app.services.de_xuat_lich import de_xuat, _khoang, _xung_dot
-from app.services.dong_bo_lich_google_sheets import dong_bo_tuan
+from app.services.dong_bo_lich_google_sheets import dong_bo_lich
 from app.services.nguyen_vong_ca import (
     doc_nguyen_vong, tai_nguyen_vong, luu_nhieu_tuan, ca_dang_ky,
 )
@@ -431,34 +431,24 @@ class LichThangPhanCong(QWidget):
         self.ve_lich()
 
     def dong_bo_thu_cong(self):
-        ngay = QDateEdit()
-        ngay.setCalendarPopup(True)
-        ngay.setDate(ngay_qt(self.hien_tai.date()))
-        dlg = QDialog(self)
-        dlg.setWindowTitle("Đồng bộ lịch chính thức")
-        cot = QVBoxLayout(dlg)
-        cot.addWidget(QLabel("Chọn một ngày trong tuần cần đồng bộ:"))
-        cot.addWidget(ngay)
-        n = nut("Đồng bộ", chinh=True)
-        n.clicked.connect(dlg.accept)
-        cot.addWidget(n)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
-            self.dong_bo_sau_luu(ngay.date().toPyDate(), thong_bao=True)
+        self.dong_bo_sau_luu(thong_bao=True)
 
-    def dong_bo_sau_luu(self, ngay, thong_bao=False):
-        tuan = ngay - timedelta(days=ngay.weekday())
+    def dong_bo_sau_luu(self, ngay=None, thong_bao=False):
         try:
-            url = dong_bo_tuan(self.service, tuan)
-            self.nhan_nguyen_vong.setText(f"Đã đồng bộ tuần {tuan:%d/%m/%Y}")
+            kq = dong_bo_lich(self.service)
+            url = kq["url"]
+            tuan = kq["tuan_hien_tai"]
+            sau = kq["tuan_tiep_theo"]
+            self.nhan_nguyen_vong.setText("Đã đồng bộ tuần hiện tại và tuần tiếp theo")
             if thong_bao:
                 hop = QMessageBox(self)
                 hop.setIcon(QMessageBox.Icon.Information)
                 hop.setWindowTitle("Đồng bộ thành công")
                 hop.setText("Đã cập nhật lịch làm việc chính thức lên Google Sheets.")
-                cuoi = tuan + timedelta(days=6)
                 hop.setInformativeText(
-                    f"Tuần: {tuan:%d/%m/%Y} – {cuoi:%d/%m/%Y}\n"
-                    "Nhân viên có thể xem lịch mới nhất trên bảng tính đã được chia sẻ."
+                    f"Tuần hiện tại: {tuan:%d/%m/%Y} – {tuan+timedelta(days=6):%d/%m/%Y}\n"
+                    f"Tuần tiếp theo: {sau:%d/%m/%Y} – {sau+timedelta(days=6):%d/%m/%Y}\n"
+                    "Hai trang tính được cập nhật trên cùng một đường dẫn."
                 )
                 mo = hop.addButton("Mở Google Sheets", QMessageBox.ButtonRole.ActionRole)
                 dong = hop.addButton("Đóng", QMessageBox.ButtonRole.RejectRole)
@@ -472,9 +462,7 @@ class LichThangPhanCong(QWidget):
             hop.setIcon(QMessageBox.Icon.Warning)
             hop.setWindowTitle("Đồng bộ chưa thành công")
             hop.setText("Chưa cập nhật được lịch lên Google Sheets.")
-            cuoi = tuan + timedelta(days=6)
             hop.setInformativeText(
-                f"Tuần: {tuan:%d/%m/%Y} – {cuoi:%d/%m/%Y}\n"
                 "Lịch trong cơ sở dữ liệu vẫn được giữ nguyên.\n"
                 "Nhấn Đồng bộ lịch Google Sheets để thử lại."
             )
