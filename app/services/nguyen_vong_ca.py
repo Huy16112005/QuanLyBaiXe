@@ -40,6 +40,11 @@ def _ngay_tuan(v):
         return v.date()
     if isinstance(v, date):
         return v
+    # Google Sheets API tra ngay duoi dang so serial khi doc UNFORMATTED_VALUE.
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        if 1 <= v <= 2958465 and int(v) == v:
+            return date(1899, 12, 30) + timedelta(days=int(v))
+        raise ValueError("Ngày bắt đầu trong Google Sheets không hợp lệ.")
     for mau in ("%Y-%m-%d", "%d/%m/%Y", "%Y/%m/%d"):
         try:
             return datetime.strptime(str(v or "").strip(), mau).date()
@@ -70,9 +75,13 @@ def _giu_tuan_chua_qua(du_lieu):
 
 def doc_nguyen_vong(tep, danh_muc):
     """Tra ve ({tuan ISO: {ma_nv: lich}}, so phan hoi lap)."""
-    rows = _doc_hang(tep)
+    return doc_nguyen_vong_tu_hang(_doc_hang(tep), danh_muc)
+
+
+def doc_nguyen_vong_tu_hang(rows, danh_muc):
+    """Dung chung cho Google Sheets API va tep CSV/XLSX."""
     if not rows:
-        raise ValueError("Tệp không có dữ liệu.")
+        raise ValueError("Bảng đăng ký chưa có dữ liệu.")
     headers = [_chuan(x) for x in rows[0]]
     cot_nv_ds = [i for i, h in enumerate(headers) if h in ("ma nhan vien", "nhan vien")]
     if len(cot_nv_ds) != 1:
@@ -153,7 +162,7 @@ def doc_nguyen_vong(tep, danh_muc):
             lap += 1
         nhom[nv] = lich
     if not ket_qua:
-        raise ValueError("Tệp chưa có phản hồi của tuần hiện tại hoặc các tuần sắp tới.")
+        raise ValueError("Bảng đăng ký chưa có phản hồi của tuần hiện tại hoặc các tuần sắp tới.")
     return ket_qua, lap
 
 
