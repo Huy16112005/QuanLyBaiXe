@@ -1,7 +1,8 @@
-"""Dong bo lich chinh thuc sang mot Google Sheets rieng, moi tuan mot tab."""
+"""Dong bo hai tuan gan nhat sang hai tab co dinh."""
 import os
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 THU_MUC = Path(__file__).resolve().parents[2] / "data" / "google_forms"
@@ -55,58 +56,73 @@ def tao_bang_tuan(tuan, danh_muc, lich, hien_tai):
     return rows
 
 
-def dong_bo_tuan(service, tuan):
-    if tuan.weekday() != 0:
-        raise ValueError("Tuần phải bắt đầu từ thứ Hai.")
+def dong_bo_lich(service):
+    """Cap nhat ca hai tab; khong xoa tab khac, khong ghi CSDL."""
     sid = os.getenv("QLBX_GOOGLE_SCHEDULE_ID", "").strip()
     if not re.fullmatch(r"[A-Za-z0-9_-]+", sid):
         raise ValueError("Chưa cấu hình QLBX_GOOGLE_SCHEDULE_ID trong .env.")
     url = "https://sheets.googleapis.com/v4/spreadsheets/" + sid
-    title = f"Lich {tuan:%Y-%m-%d}"
     with _ket_noi() as http:
-        res = http.get(url, params={"fields": "properties(title),sheets(properties(sheetId,title,gridProperties)" + ")"}, timeout=30)
+        res = http.get(url, params={"fields": "properties(title),sheets(properties(sheetId,title,gridProperties))"}, timeout=30)
         if not res.ok:
             raise ValueError(f"Không đọc được Google Sheets (HTTP {res.status_code}). Kiểm tra API, ID và quyền.")
         obj = res.json()
         if obj.get("properties", {}).get("title") != TEN_FILE:
             raise ValueError(f"Chỉ đồng bộ vào file riêng có tên chính xác: {TEN_FILE}. Không dùng bảng nguyện vọng.")
-        # Doc lai CSDL sau khi xac thuc, chi gui lich da commit.
+        hom_nay = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
+        dau = hom_nay - timedelta(days=hom_nay.weekday())
         dm = service.lay_danh_muc()
-        kq = service.lay_lich_khoang(tuan, tuan+timedelta(days=6))
-        rows = tao_bang_tuan(tuan, dm, kq["lich"], kq["hien_tai"])
+        kq = service.lay_lich_khoang(dau, dau + timedelta(days=13))
+        # Lay moc tuan tu dong ho CSDL neu vua chuyen sang tuan moi.
+        ngay_db = kq["hien_tai"].date()
+        dau_db = ngay_db - timedelta(days=ngay_db.weekday())
+        if dau_db != dau:
+            dau = dau_db
+            kq = service.lay_lich_khoang(dau, dau + timedelta(days=13))
         props = [x["properties"] for x in obj.get("sheets", [])]
-        p = next((x for x in props if x["title"] == title), None)
+        used = {x["sheetId"] for x in props}
         requests = []
-        nr = max(40, len(rows))
-        if p is None:
-            used = {x["sheetId"] for x in props}
-            gid = int(tuan.strftime("%Y%m%d"))
-            while gid in used:
-                gid += 1
-            requests.append({"addSheet": {"properties": {"sheetId": gid, "title": title,
-                "gridProperties": {"rowCount": nr, "columnCount": 9, "frozenRowCount": 3, "frozenColumnCount": 2}}}})
-        else:
-            gid = p["sheetId"]
-            grid = p.get("gridProperties", {})
-            nr = max(nr, grid.get("rowCount", 0))
-            if grid.get("rowCount", 0) < nr or grid.get("columnCount", 0) < 9:
-                requests.append({"updateSheetProperties": {"properties": {"sheetId": gid,
-                    "gridProperties": {"rowCount": nr, "columnCount": max(9, grid.get("columnCount", 0))}},
-                    "fields": "gridProperties(rowCount,columnCount)"}})
-        # stringValue khong thuc thi cong thuc tu ten nhan vien.
-        data = [{"values": [{"userEnteredValue": {"stringValue": str(v)}} for v in row]} for row in rows]
-        requests.append({"updateCells": {"range": {"sheetId": gid, "startRowIndex": 0,
-            "endRowIndex": nr, "startColumnIndex": 0, "endColumnIndex": 9},
-            "rows": data, "fields": "userEnteredValue"}})
-        requests.append({"repeatCell": {"range": {"sheetId": gid, "startRowIndex": 0,
-            "endRowIndex": 3, "startColumnIndex": 0, "endColumnIndex": 9},
-            "cell": {"userEnteredFormat": {"textFormat": {"bold": True},
-            "backgroundColor": {"red": 0.87, "green": 0.95, "blue": 0.95}}},
-            "fields": "userEnteredFormat(textFormat,backgroundColor)"}})
-        for start, end, px in [(0,1,100),(1,2,175),(2,9,200)]:
-            requests.append({"updateDimensionProperties": {"range": {"sheetId": gid, "dimension": "COLUMNS",
-                "startIndex": start, "endIndex": end}, "properties": {"pixelSize": px}, "fields": "pixelSize"}})
+        for offset, title, suggested_id in [(0, "Tuần hiện tại", 910001), (7, "Tuần tiếp theo", 910002)]:
+            tuan = dau + timedelta(days=offset)
+            rows = tao_bang_tuan(tuan, dm, kq["lich"], kq["hien_tai"])
+            p = next((x for x in props if x["title"] == title), None)
+            # Tai su dung tab cu cua dung tuan neu co: giu gid/link.
+            if p is None:
+                old = f"Lich {tuan:%Y-%m-%d}"
+                p = next((x for x in props if x["title"] == old and x["sheetId"] == int(tuan.strftime("%Y%m%d"))), None)
+                if p is not None:
+                    requests.append({"updateSheetProperties": {"properties": {"sheetId": p["sheetId"], "title": title}, "fields": "title"}})
+            nr = max(40, len(rows))
+            if p is None:
+                gid = suggested_id
+                while gid in used:
+                    gid += 1
+                used.add(gid)
+                requests.append({"addSheet": {"properties": {"sheetId": gid, "title": title,
+                    "gridProperties": {"rowCount": nr, "columnCount": 9, "frozenRowCount": 3, "frozenColumnCount": 2}}}})
+            else:
+                gid = p["sheetId"]
+                grid = p.get("gridProperties", {})
+                nr = max(nr, grid.get("rowCount", 0))
+                if grid.get("rowCount", 0) < nr or grid.get("columnCount", 0) < 9:
+                    requests.append({"updateSheetProperties": {"properties": {"sheetId": gid,
+                        "gridProperties": {"rowCount": nr, "columnCount": max(9, grid.get("columnCount", 0))}},
+                        "fields": "gridProperties(rowCount,columnCount)"}})
+            data = [{"values": [{"userEnteredValue": {"stringValue": str(v)}} for v in row]} for row in rows]
+            requests.append({"updateCells": {"range": {"sheetId": gid, "startRowIndex": 0,
+                "endRowIndex": nr, "startColumnIndex": 0, "endColumnIndex": 9},
+                "rows": data, "fields": "userEnteredValue"}})
+            requests.append({"repeatCell": {"range": {"sheetId": gid, "startRowIndex": 0,
+                "endRowIndex": 3, "startColumnIndex": 0, "endColumnIndex": 9},
+                "cell": {"userEnteredFormat": {"textFormat": {"bold": True},
+                "backgroundColor": {"red": 0.87, "green": 0.95, "blue": 0.95}}},
+                "fields": "userEnteredFormat(textFormat,backgroundColor)"}})
+            for start, end, px in [(0,1,100),(1,2,175),(2,9,200)]:
+                requests.append({"updateDimensionProperties": {"range": {"sheetId": gid, "dimension": "COLUMNS",
+                    "startIndex": start, "endIndex": end}, "properties": {"pixelSize": px}, "fields": "pixelSize"}})
+        # Ca hai tab cap nhat trong cung mot batch, tranh chi cap nhat mot nua.
         res = http.post(url + ":batchUpdate", json={"requests": requests}, timeout=30)
         if not res.ok:
             raise ValueError(f"Không cập nhật được Google Sheets (HTTP {res.status_code}). Hãy thử đồng bộ lại.")
-    return f"https://docs.google.com/spreadsheets/d/{sid}/edit#gid={gid}"
+    return {"url": f"https://docs.google.com/spreadsheets/d/{sid}/edit",
+            "tuan_hien_tai": dau, "tuan_tiep_theo": dau + timedelta(days=7)}
