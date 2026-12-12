@@ -48,7 +48,7 @@ class HopThoaiLichSuLuotGui(QDialog):
     def __init__(self, luot, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Chi tiết lượt gửi & thanh toán")
-        self.resize(720, 600)
+        self.resize(620, 520)
 
         cot = QVBoxLayout(self)
         cot.setContentsMargins(18, 18, 18, 18)
@@ -64,31 +64,36 @@ class HopThoaiLichSuLuotGui(QDialog):
         form = QFormLayout(noi_dung)
         form.setSpacing(12)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
+        form.setFormAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        form.setContentsMargins(12, 8, 12, 8)
 
         phi_mat_the = luot.get("PhiMatThe") or 0
         so_tien = luot.get("SoTien")
         phi_gui = Decimal(str(so_tien)) - Decimal(str(phi_mat_the)) if so_tien is not None else None
 
+        da_ra = luot.get("TrangThai") == "DaRa"
         cac_truong = [
             ("Mã lượt gửi", luot.get("MaLuot")),
-            ("Biển số vào", luot.get("BienSoVao")),
-            ("Biển số ra", luot.get("BienSoRa")),
+            ("Biển số", luot.get("BienSoVao")),
             ("Loại xe", luot.get("TenLoai") or luot.get("MaLoai")),
             ("Mã thẻ RFID", luot.get("MaRFID") or luot.get("MaThe")),
             ("Khu vực", luot.get("TenKhu")),
             ("Giờ vào", hien_ngay(luot.get("GioVao"))),
             ("Giờ ra", hien_ngay(luot.get("GioRa"))),
             ("Thời gian gửi", hien_thoi_luong(luot.get("GioVao"), luot.get("GioRa"))),
-            ("Trạng thái", "Đang gửi" if luot.get("TrangThai") == "DangGui" else "Đã ra"),
+            ("Trạng thái", "Đã ra" if da_ra else "Đang gửi"),
             ("Nhân viên nhận xe", luot.get("NhanVienVao")),
-            ("Biên bản mất thẻ", luot.get("MaBBMT") or "Không có"),
-                        ("Thời gian hoàn tất", hien_ngay(luot.get("GioThanhToan"))),
-            ("Nhân viên thu tiền", luot.get("NhanVienThu")),
-            ("Kết quả đối chiếu", luot.get("KetQuaDoiChieu")),
-            ("Phí gửi xe", hien_tien(phi_gui)),
-            ("Phí mất thẻ", hien_tien(phi_mat_the) if luot.get("TrangThai") == "DaRa" else "—"),
-            ("Tổng tiền đã thu", hien_tien(so_tien)),
         ]
+        if luot.get("MaBBMT"):
+            cac_truong.append(("Biên bản mất thẻ", luot["MaBBMT"]))
+        if da_ra:
+            cac_truong.extend([
+                ("Nhân viên thu tiền", luot.get("NhanVienThu")),
+                ("Phí gửi xe", hien_tien(phi_gui)),
+            ])
+            if luot.get("MaBBMT") or phi_mat_the:
+                cac_truong.append(("Phí mất thẻ", hien_tien(phi_mat_the)))
+            cac_truong.append(("Tổng tiền đã thanh toán", hien_tien(so_tien)))
         for ten, gia_tri in cac_truong:
             nhan = QLabel(ten + ":")
             nhan.setStyleSheet("font-weight: 600; color: #52667B;")
