@@ -5,7 +5,7 @@ from PyQt6.QtCore import Qt, QDate
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton,
     QTableWidget, QTableWidgetItem, QHeaderView, QMessageBox, QTabWidget,
-    QAbstractItemView, QDialog, QScrollArea, QFrame, QComboBox, QSizePolicy,
+    QAbstractItemView, QDialog, QScrollArea, QFrame, QComboBox, QSizePolicy, QFileDialog,
 )
 from app.services.tinh_luong import DichVuTinhLuong
 from app.ui.manager.ca_lam_phan_cong import nut
@@ -76,15 +76,12 @@ class GiaoDienTinhLuong(QWidget):
         self.tong_quan = QLabel()
         self.tong_quan.setWordWrap(True)
         hang.addWidget(self.tong_quan, 1)
-        self.nut_luu = nut("Lưu bảng lương", chinh=True)
-        self.nut_luu.clicked.connect(self.mo_luu_bang_luong)
-        hang.addWidget(self.nut_luu)
+        self.nut_xuat = nut("Xuất Excel", chinh=True)
+        self.nut_xuat.clicked.connect(self.xuat_excel)
+        hang.addWidget(self.nut_xuat)
         bo.addLayout(hang)
         self.bang_luong = self._bang(["Mã NV", "Họ tên", "Ca sáng", "Ca chiều", "Ca đêm", "Tổng lương"])
-        bo.addWidget(self.bang_luong, 2)
-        bo.addWidget(QLabel("BẢNG LƯƠNG ĐÃ LƯU"))
-        self.bang_da_luu = self._bang(["Mã NV", "Họ tên", "Tháng", "Ca ngày", "Ca đêm", "Tổng lương"])
-        bo.addWidget(self.bang_da_luu, 1)
+        bo.addWidget(self.bang_luong, 1)
         self.tabs.addTab(trang, "Tính lương")
         self.tai_du_lieu()
 
@@ -115,19 +112,19 @@ class GiaoDienTinhLuong(QWidget):
         self.nhan_thang.setText(f"Tháng {self.thang.month:02d} năm {self.thang.year}")
         try:
             self.du_lieu = self.dich_vu.thong_ke_thang(self.thang.year, self.thang.month)
-            da_luu = self.dich_vu.lay_bang_luong_da_luu(self.thang.year, self.thang.month)
+            if self.thang <= self.du_lieu["hien_tai"].date().replace(day=1):
+                self.dich_vu.luu_bang_luong_thang(self.thang.year, self.thang.month)
+                self.du_lieu = self.dich_vu.thong_ke_thang(self.thang.year, self.thang.month)
         except Exception as exc:
             self.du_lieu = None
-            self.nut_luu.setEnabled(False)
+            self.nut_xuat.setEnabled(False)
             self.bang_luong.setRowCount(0)
-            self.bang_da_luu.setRowCount(0)
             self.ve_lich()
             QMessageBox.warning(self, "Không tải được chấm công", str(exc))
             return
-        self.nut_luu.setEnabled(True)
+        self.nut_xuat.setEnabled(bool(self.du_lieu['nhan_vien']))
         self.ve_lich()
         self._dien(self.bang_luong, [[x["MaNV"], x["HoTen"], x["SoCaSang"], x["SoCaChieu"], x["SoCaDem"], _tien(x["TongLuongDuKien"])] for x in self.du_lieu["nhan_vien"]])
-        self._dien(self.bang_da_luu, [[x["MaNV"], x["HoTen"], x["Thang"], x["SoCaNgay"], x["SoCaDem"], _tien(x["TongLuong"])] for x in da_luu])
         self.tong_quan.setText("Tổng lương theo công đã xác nhận: " + _tien(sum(x["TongLuongDuKien"] for x in self.du_lieu["nhan_vien"])))
 
     @staticmethod
@@ -248,18 +245,67 @@ class GiaoDienTinhLuong(QWidget):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.tai_du_lieu()
 
-    def mo_luu_bang_luong(self):
+    def xuat_excel(self):
         if not self.du_lieu:
             return
-        cho = sum(not x["DaXacNhanCong"] for x in self.du_lieu["phan_cong"] if _ket_thuc(x["Ngay"], x) <= self.du_lieu["hien_tai"])
-        if QMessageBox.question(self, "Lưu bảng lương",
-            f"Lưu/cập nhật lương tháng {self.thang:%m/%Y} theo công đã xác nhận?\n"
-            f"Còn {cho} lượt đã kết thúc nhưng chưa chấm công.\n"
-            "Bảng lương có thể cập nhật lại khi bổ sung công.") != QMessageBox.StandardButton.Yes:
+        path, _ = QFileDialog.getSaveFileName(self, "Xuất bảng lương",
+            f"Bang_luong_{self.thang:%Y_%m}.xlsx", "Excel (*.xlsx)")
+        if not path:
             return
+        if not path.lower().endswith(".xlsx"):
+            path += ".xlsx"
         try:
-            kq = self.dich_vu.luu_bang_luong_thang(self.thang.year, self.thang.month)
-            self.tai_du_lieu()
-            QMessageBox.information(self, "Đã lưu bảng lương", f"Thêm {kq['so_them']}, cập nhật {kq['so_cap_nhat']} nhân viên.")
+            from openpyxl import Workbook
+            from openpyxl.styles import Font, PatternFill, Alignment
+            from openpyxl.utils import get_column_letter
+            data = self.dich_vu.thong_ke_thang(self.thang.year, self.thang.month)
+            if any(x["DaXacNhanCong"] and x["DuCa"] and x["DonGiaCa"] is None for x in data["phan_cong"]):
+                raise ValueError("Có ca thiếu đơn giá, không thể xuất bảng lương.")
+            wb = Workbook()
+            ws = wb.active
+            ws.title = "Bảng lương"
+            ws.merge_cells("A1:G1")
+            ws["A1"] = f"BẢNG LƯƠNG THÁNG {self.thang:%m/%Y}"
+            ws["A1"].font = Font(bold=True, size=16, color="20354D")
+            ws["A1"].alignment = Alignment(horizontal="center")
+            ws.merge_cells("A2:G2")
+            ws["A2"] = "Tính theo công đã xác nhận; không phải chứng từ đã trả lương."
+            ws.append(["STT", "Mã NV", "Họ tên", "Ca sáng", "Ca chiều", "Ca đêm", "Tổng lương (VNĐ)"])
+            def ghi_text(sheet, row, col, value):
+                cell = sheet.cell(row, col, str(value))
+                cell.data_type = "s"
+            for i, x in enumerate(data["nhan_vien"], 1):
+                ws.append([i, None, None, x["SoCaSang"], x["SoCaChieu"], x["SoCaDem"], int(x["TongLuongDuKien"])])
+                ghi_text(ws, ws.max_row, 2, x["MaNV"])
+                ghi_text(ws, ws.max_row, 3, x["HoTen"])
+                ws.cell(ws.max_row, 7).number_format = '#,##0'
+            last = ws.max_row
+            ws.append(["TỔNG CỘNG", None, None, *[sum(x[k] for x in data["nhan_vien"]) for k in ("SoCaSang","SoCaChieu","SoCaDem")], int(sum(x["TongLuongDuKien"] for x in data["nhan_vien"]))])
+            ws.cell(ws.max_row, 7).number_format = '#,##0'
+            for cell in ws[ws.max_row]:
+                cell.font = Font(bold=True)
+            ws.auto_filter.ref = f"A3:G{last}"
+            ws.freeze_panes = "D4"
+            detail = wb.create_sheet("Chi tiết chấm công")
+            detail.append(["Ngày", "Mã NV", "Họ tên", "Ca", "Vị trí", "Trạng thái", "Đơn giá ca (VNĐ)", "Tiền công (VNĐ)"])
+            for x in sorted(data["phan_cong"], key=lambda x:(x["Ngay"], x["GioBatDau"], str(x["MaViTri"]))):
+                status = ("Có mặt" if x["DuCa"] else "Vắng mặt") if x["DaXacNhanCong"] else ("Chưa chấm công" if _ket_thuc(x["Ngay"], x)<=data["hien_tai"] else "Chưa hết ca")
+                detail.append([x["Ngay"], None, None, None, None, status, x["DonGiaCa"], x["TienCa"]])
+                n = detail.max_row
+                for c,v in [(2,x["MaNV"]),(3,x["HoTen"]),(4,x["TenCa"]),(5,x["TenViTri"] or x["MaViTri"])]:
+                    ghi_text(detail,n,c,v)
+                detail.cell(n,1).number_format = "dd/mm/yyyy"
+                for c in (7,8):
+                    detail.cell(n,c).number_format = '#,##0'
+            detail.freeze_panes = "D2"
+            detail.auto_filter.ref = detail.dimensions
+            for sheet, header, widths in [(ws,3,[12,14,30,13,13,13,23]),(detail,1,[16,14,30,15,30,21,22,22])]:
+                for cell in sheet[header]:
+                    cell.fill = PatternFill("solid", fgColor="008A95")
+                    cell.font = Font(bold=True,color="FFFFFF")
+                for i,w in enumerate(widths,1):
+                    sheet.column_dimensions[get_column_letter(i)].width = w
+            wb.save(path)
+            QMessageBox.information(self, "Xuất thành công", path)
         except Exception as exc:
-            QMessageBox.warning(self, "Không lưu được bảng lương", str(exc))
+            QMessageBox.warning(self, "Không xuất được Excel", str(exc))
