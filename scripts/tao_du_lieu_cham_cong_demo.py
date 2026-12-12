@@ -21,7 +21,7 @@ def run(session, apply):
     session.execute(text("SELECT pg_advisory_xact_lock(48120518)"))
     now = session.execute(text("SELECT CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh'")).scalar_one()
     # Moc demo co dinh; khong cham cong ca tuong lai.
-    start, end = date(2026,11,16), date(2026,12,13)
+    start, end = date(2026,11,1), date(2026,12,13)
     if now.date() < end:
         raise RuntimeError("Du lieu demo nay danh cho ngay 13/12/2026 tro di.")
     session.execute(text('SELECT "DaXacNhanCong" FROM "PHAN_CONG" LIMIT 0'))
@@ -42,17 +42,19 @@ def run(session, apply):
         WHERE pc."Ngay" BETWEEN :tu AND :den
     """), {"tu":start-timedelta(days=7),"den":end+timedelta(days=7)}).mappings()]
     moi = []
-    for k in range(4):
-        week = start + timedelta(days=7*k)
-        days = [week+timedelta(days=i) for i in range(7)]
+    first_week = start - timedelta(days=start.weekday())
+    for k in range((end-first_week).days//7+1):
+        week = first_week + timedelta(days=7*k)
         # Nguyen vong gia lap tat ca ca, khong doc/ghi Google Forms.
         # Thoi diem gia lap truoc tuan chi dung trong solver.
         rows, optimal = de_xuat(week, dm, lich, datetime.combine(week-timedelta(days=1), datetime.min.time()), {},
-                                tra_nguyen_vong=lambda _,nv,d: [str(c) for c in ca])
+                                tra_nguyen_vong=lambda _,nv,d: [str(c) for c in ca] if start <= d <= end else [])
+        rows = [x for x in rows if start <= x["Ngay"] <= end]
+        target = len(rows)
         if any(not x["MaNV"] for x in rows):
-            raise RuntimeError(f"Tuan {week}: khong du 168 vi tri. Khong ghi du lieu.")
+            raise RuntimeError(f"Tuan {week}: khong du {target} vi tri. Khong ghi du lieu.")
         new = [x for x in rows if not x["DaLuu"]]
-        print(f"Tuan {week:%d/%m}: {len(new)} moi, {168-len(new)} giu nguyen, du 168/168.", flush=True)
+        print(f"Tuan {week:%d/%m}: {len(new)} moi, {target-len(new)} giu nguyen, du {target}/{target}.", flush=True)
         for x in new:
             y = {**x, **{k:ca[x["MaCa"]][k] for k in ("GioBatDau","GioKetThuc")}}
             lich.append(y)
@@ -78,6 +80,11 @@ def run(session, apply):
         for a,b in zip(ds,ds[1:]):
             if (start<=a["Ngay"]<=end or start<=b["Ngay"]<=end) and _xung_dot(_khoang(a["Ngay"],a),_khoang(b["Ngay"],b)):
                 raise RuntimeError(f"Lich vi pham nghi 8 gio: {nv}")
+    for nam, thang, muc_tieu in [(2026,11,720),(2026,12,312)]:
+        so = sum(d.year == nam and d.month == thang for d, _, _ in slots)
+        if so != muc_tieu:
+            raise RuntimeError(f"Thang {thang}/{nam}: {so}/{muc_tieu}, chua du lich.")
+        print(f"Thang {thang}/{nam}: du {so}/{muc_tieu} luot phan cong.")
     rng = random.Random(20261213)
     counts = Counter()
     for x in sorted(moi,key=lambda x:(x["Ngay"],str(x["MaCa"]),str(x["MaViTri"]))):
