@@ -873,6 +873,11 @@ class GiaoDienTongQuan(QWidget):
         self.hien_thi_bang()
 
     def lam_moi(self):
+        # Lam moi thu cong: xoa tim kiem, bo loc va ve trang dau.
+        self.o_tim.blockSignals(True)
+        self.o_tim.clear()
+        self.o_tim.blockSignals(False)
+        self.chon_loai(None)
         self.tai_du_lieu()
 
     def cap_nhat_thoi_gian(self):
