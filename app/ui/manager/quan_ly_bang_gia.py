@@ -6,7 +6,7 @@ from datetime import timedelta
 from PyQt6.QtCore import QDate, Qt
 from PyQt6.QtGui import QColor, QBrush
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QComboBox, QDateEdit, QHeaderView,
+    QAbstractItemView, QDateEdit, QHeaderView, QDialog,
     QHBoxLayout, QLabel, QMessageBox, QPushButton, QSpinBox,
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QScrollArea, QFrame,
 )
@@ -75,720 +75,333 @@ def dinh_dang_nut(nut, loai="phu", chieu_rong=90):
 
 
 class GiaoDienQuanLyBangGia(QWidget):
+    """Nhap gia rieng cua tung loai xe trong cung mot lan luu."""
 
     def __init__(self, nguoi_dung, parent=None):
         super().__init__(parent)
-
         self.nguoi_dung = nguoi_dung
         self.service = QuanLyBangGiaService()
-
-        self.du_lieu = {
-            "hom_nay": None,
-            "loai": [],
-            "gia": [],
-        }
-
-        self.cac_o_gia = []
-        self.phien_ban_dang_sua = None
+        self.du_lieu = {"hom_nay": None, "loai": [], "gia": []}
         self.nhom = {}
         self.cac_ngay = []
-
+        self.cac_o_gia = {}
+        self.phien_ban_dang_sua = None
         self.tao_giao_dien()
         self.lam_moi()
 
-    def tao_giao_dien(self):
-        goc = QVBoxLayout(self)
-        goc.setContentsMargins(0, 0, 0, 0)
-        cuon = QScrollArea()
-        cuon.setWidgetResizable(True)
-        cuon.setFrameShape(QFrame.Shape.NoFrame)
-        cuon.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        goc.addWidget(cuon)
-        than = QWidget()
-        cuon.setWidget(than)
-        cot = QVBoxLayout(than)
-        cot.setContentsMargins(18, 16, 18, 16)
-        cot.setSpacing(11)
-
-        # ===== TIÊU ĐỀ =====
-        tieu_de = QLabel("BẢNG GIÁ GIỮ XE")
-        tieu_de.setStyleSheet(
-            "font-size: 21px; font-weight: 700; color: #20354D;"
-        )
-        cot.addWidget(tieu_de)
-
-        # ===== LOẠI XE VÀ LÀM MỚI =====
-        hang = QHBoxLayout()
-        hang.addWidget(QLabel("Loại xe:"))
-
-        self.o_loai = QComboBox()
-        self.o_loai.setMinimumWidth(190)
-        self.o_loai.currentIndexChanged.connect(self.hien_thi)
-        hang.addWidget(self.o_loai)
-
-        hang.addStretch()
-
-        nut_tai = QPushButton("Làm mới")
-        dinh_dang_nut(nut_tai, "phu", 90)
-        nut_tai.clicked.connect(self.lam_moi)
-        hang.addWidget(nut_tai)
-
-        cot.addLayout(hang)
-
-        # ===== THÔNG TIN GIÁ HIỆN HÀNH =====
-        self.nhan_hieu_luc = QLabel(
-            "Chưa có dữ liệu bảng giá."
-        )
-        self.nhan_hieu_luc.setStyleSheet(
-            "background: #EAF8F9;"
-            "border: 1px solid #CCE9EB;"
-            "border-radius: 7px;"
-            "padding: 10px;"
-            "font-size: 13px;"
-            "color: #20505B;"
-        )
-        cot.addWidget(self.nhan_hieu_luc)
-
-        # ===== BẢNG NHẬP 6 MỨC GIÁ =====
-        bang = QTableWidget(7, 3)
-        bang.setHorizontalHeaderLabels([
-            "Mức phí",
-            "Giá hiện hành",
-            "Giá mới (VNĐ)",
-        ])
-
-        bang.verticalHeader().hide()
-        bang.setEditTriggers(
-            QAbstractItemView.EditTrigger.NoEditTriggers
-        )
-        bang.setSelectionMode(
-            QAbstractItemView.SelectionMode.NoSelection
-        )
-
-        for i in range(3):
-            bang.horizontalHeader().setSectionResizeMode(
-                i,
-                QHeaderView.ResizeMode.Stretch,
-            )
-
-        bang.horizontalHeader().setFixedHeight(32)
-        bang.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        bang.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        bang.setAlternatingRowColors(True)
-        bang.setStyleSheet("""
+    def _bang(self, hang, cot, headers):
+        b = QTableWidget(hang, cot)
+        b.setHorizontalHeaderLabels(headers)
+        b.verticalHeader().hide()
+        b.verticalHeader().setDefaultSectionSize(36)
+        b.horizontalHeader().setFixedHeight(32)
+        b.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        b.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        b.setAlternatingRowColors(True)
+        b.setStyleSheet("""
             QTableWidget {background: white; alternate-background-color: #F5F8FA;
                 border: 1px solid #DCE6EB; gridline-color: #E2E8EB;}
             QHeaderView::section {background: #E8EDF1; color: #20354D;
                 padding: 5px; font-weight: 600; border: 0;}
             QSpinBox {background: white; border: 1px solid #CCD6DC;
                 border-radius: 4px; padding: 3px 6px; color: #20354D;}
+            QTableWidget::item:selected {background: #D9EFF0; color: #20354D;}
         """)
+        return b
 
-        for i, ten in enumerate(NHAN_BAC):
-            bang.setItem(i, 0, o_bang(ten))
-            bang.setItem(i, 1, o_bang("—", True))
+    def tao_giao_dien(self):
+        goc = QVBoxLayout(self)
+        goc.setContentsMargins(0, 0, 0, 0)
+        cuon = QScrollArea()
+        self.cuon = cuon
+        cuon.setWidgetResizable(True)
+        cuon.setFrameShape(QFrame.Shape.NoFrame)
+        goc.addWidget(cuon)
+        than = QWidget()
+        cuon.setWidget(than)
+        cot = QVBoxLayout(than)
+        cot.setContentsMargins(18, 16, 18, 16)
+        cot.setSpacing(10)
 
-            nhap = QSpinBox()
-            nhap.setRange(0, 999_999_999)
-            nhap.setSingleStep(1000)
-            nhap.setGroupSeparatorShown(True)
-            nhap.setSuffix(" đ")
-            nhap.setAlignment(Qt.AlignmentFlag.AlignRight)
-            nhap.setKeyboardTracking(False)
+        hang = QHBoxLayout()
+        tieu_de = QLabel("BẢNG GIÁ GIỮ XE")
+        tieu_de.setStyleSheet("font-size: 21px; font-weight: 700; color: #20354D;")
+        hang.addWidget(tieu_de)
+        hang.addStretch()
+        tai = QPushButton("Làm mới")
+        dinh_dang_nut(tai)
+        tai.clicked.connect(self.lam_moi)
+        hang.addWidget(tai)
+        cot.addLayout(hang)
 
-            bang.setCellWidget(i, 2, nhap)
-            bang.setRowHeight(i, 36)
+        self.nhan_hieu_luc = QLabel()
+        self.nhan_hieu_luc.setWordWrap(True)
+        self.nhan_hieu_luc.setStyleSheet("background: #EAF8F9; border: 1px solid #CCE9EB; border-radius: 7px; padding: 9px; color: #20505B;")
+        cot.addWidget(self.nhan_hieu_luc)
 
-            self.cac_o_gia.append(nhap)
+        self.bang_hien_hanh = self._bang(7, 1, ["Mức phí (VNĐ)"])
+        self.bang_hien_hanh.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.bang_hien_hanh.setFixedHeight(32 + 7*36 + 4)
+        cot.addWidget(self.bang_hien_hanh)
 
-        # Phi mat the nam cung hang cot voi cac muc gia gui xe.
-        bang.setItem(6, 0, o_bang("Phí mất thẻ"))
-        self.nhan_phi_mat_the = o_bang("—", True)
-        bang.setItem(6, 1, self.nhan_phi_mat_the)
-        self.o_phi_mat_the = QSpinBox()
-        self.o_phi_mat_the.setRange(0, 999_999_999)
-        self.o_phi_mat_the.setSingleStep(1000)
-        self.o_phi_mat_the.setGroupSeparatorShown(True)
-        self.o_phi_mat_the.setSuffix(" đ")
-        self.o_phi_mat_the.setAlignment(Qt.AlignmentFlag.AlignRight)
-        self.o_phi_mat_the.setKeyboardTracking(False)
-        bang.setCellWidget(6, 2, self.o_phi_mat_the)
-        bang.setRowHeight(6, 36)
-        bang.setFixedHeight(32 + 7 * 36 + 2 * bang.frameWidth())
-        self.bang_muc_gia = bang
-        cot.addWidget(bang)
+        self.nhan_nhap = QLabel("BẢNG GIÁ MỚI")
+        self.nhan_nhap.setStyleSheet("font-weight: 700; color: #20354D;")
+        cot.addWidget(self.nhan_nhap)
+        self.bang_muc_gia = self._bang(7, 1, ["Mức phí (VNĐ)"])
+        self.bang_muc_gia.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.bang_muc_gia.setFixedHeight(32 + 7*36 + 4)
+        cot.addWidget(self.bang_muc_gia)
 
-        # ===== NGÀY ÁP DỤNG + LƯU / HỦY =====
-        hang_luu = QHBoxLayout()
-
-        self.nhan_ngay = QLabel(
-            "Ngày bắt đầu áp dụng giá mới:"
-        )
-        hang_luu.addWidget(self.nhan_ngay)
-
+        hang = QHBoxLayout()
+        self.nhan_ngay = QLabel("Ngày bắt đầu áp dụng:")
+        hang.addWidget(self.nhan_ngay)
         self.o_ngay = QDateEdit()
         self.o_ngay.setCalendarPopup(True)
         self.o_ngay.setDisplayFormat("dd/MM/yyyy")
         self.o_ngay.setMinimumWidth(135)
-        hang_luu.addWidget(self.o_ngay)
-
-        hang_luu.addStretch()
-
+        hang.addWidget(self.o_ngay)
+        hang.addStretch()
         self.nut_luu = QPushButton("Lưu bảng giá")
-        dinh_dang_nut(self.nut_luu, "chinh", 100)
+        dinh_dang_nut(self.nut_luu, "chinh", 125)
         self.nut_luu.clicked.connect(self.luu_bang_gia)
-        hang_luu.addWidget(self.nut_luu)
-
+        hang.addWidget(self.nut_luu)
         self.nut_huy = QPushButton("Hủy")
-        dinh_dang_nut(self.nut_huy, "phu", 90)
+        dinh_dang_nut(self.nut_huy)
         self.nut_huy.clicked.connect(self.huy_chinh_sua)
         self.nut_huy.hide()
-        hang_luu.addWidget(self.nut_huy)
+        hang.addWidget(self.nut_huy)
+        cot.addLayout(hang)
 
-        cot.addLayout(hang_luu)
-
-        # ===== LỊCH SỬ BẢNG GIÁ =====
-        hang_lich_su = QHBoxLayout()
-
-        lich_su = QLabel(
-            "LỊCH SỬ BẢNG GIÁ"
-        )
-        lich_su.setStyleSheet(
-            "font-size: 14px;"
-            "font-weight: 700;"
-            "color: #20354D;"
-        )
-
-        hang_lich_su.addWidget(lich_su)
-        hang_lich_su.addStretch()
-
-        self.nut_sua = QPushButton("Chỉnh sửa")
-        dinh_dang_nut(self.nut_sua, "phu", 100)
-        self.nut_sua.clicked.connect(
-            self.bat_dau_chinh_sua
-        )
-        self.nut_sua.setEnabled(False)
-        self.nut_sua.setToolTip("Chọn bảng giá chưa có hiệu lực để chỉnh sửa")
-        hang_lich_su.addWidget(self.nut_sua)
-
-        self.nut_xoa = QPushButton("Xóa")
-        dinh_dang_nut(
-            self.nut_xoa, "nguy_hiem", 80
-        )
-        self.nut_xoa.clicked.connect(
-            self.xoa_phien_ban
-        )
-        self.nut_xoa.setEnabled(False)
-        self.nut_xoa.setToolTip("Chọn bảng giá chưa có hiệu lực để xóa")
-        hang_lich_su.addWidget(self.nut_xoa)
-
-        cot.addLayout(hang_lich_su)
-
-        self.bang_lich_su = QTableWidget(0, 9)
-
-        self.bang_lich_su.setHorizontalHeaderLabels([
-            "Ngày áp dụng",
-            "1 giờ",
-            "2 giờ",
-            "4 giờ",
-            "8 giờ",
-            "12 giờ",
-            "24 giờ",
-            "Mất thẻ",
-            "Tình trạng",
-        ])
-
-        self.bang_lich_su.verticalHeader().hide()
-
-        self.bang_lich_su.setEditTriggers(
-            QAbstractItemView.EditTrigger.NoEditTriggers
-        )
-
-        self.bang_lich_su.setSelectionBehavior(
-            QAbstractItemView.SelectionBehavior.SelectRows
-        )
-
-        self.bang_lich_su.setSelectionMode(
-            QAbstractItemView.SelectionMode.SingleSelection
-        )
-
-        self.bang_lich_su.itemSelectionChanged.connect(
-            self.cap_nhat_nut_lich_su
-        )
-
-        self.bang_lich_su.horizontalHeader().setSectionResizeMode(
-            QHeaderView.ResizeMode.Stretch
-        )
+        lich_su = QLabel("LỊCH SỬ BẢNG GIÁ")
+        lich_su.setStyleSheet("font-size: 14px; font-weight: 700; color: #20354D;")
+        cot.addWidget(lich_su)
+        self.bang_lich_su = self._bang(0, 4, ["Ngày áp dụng", "Loại xe", "Tình trạng", "Thao tác"])
+        self.bang_lich_su.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.bang_lich_su.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self.bang_lich_su.horizontalHeader().setSectionResizeMode(8, QHeaderView.ResizeMode.ResizeToContents)
-        self.bang_lich_su.horizontalHeader().setFixedHeight(32)
-        self.bang_lich_su.verticalHeader().setDefaultSectionSize(35)
-        self.bang_lich_su.setAlternatingRowColors(True)
-        self.bang_lich_su.setStyleSheet("""
-            QTableWidget {background: white; alternate-background-color: #F5F8FA;
-                border: 1px solid #DCE6EB; gridline-color: #E2E8EB;}
-            QHeaderView::section {background: #E8EDF1; color: #20354D;
-                padding: 5px; font-weight: 600; border: 0;}
-            QTableWidget::item:selected {background: #D9EFF0; color: #20354D;}
-        """)
-
-        self.bang_lich_su.setMinimumHeight(170)
+        self.bang_lich_su.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        self.bang_lich_su.verticalHeader().setDefaultSectionSize(43)
+        self.bang_lich_su.setMinimumHeight(190)
         cot.addWidget(self.bang_lich_su, 1)
 
-    # ===== LÀM MỚI DỮ LIỆU =====
     def showEvent(self, event):
         super().showEvent(event)
         self.lam_moi()
 
-    def lam_moi(self):
-        try:
-            da_chon = self.o_loai.currentData()
+    def _ten(self, loai):
+        return next((x["TenLoai"] for x in self.du_lieu["loai"] if x["MaLoai"] == loai), str(loai))
 
-            self.du_lieu = self.service.lay_du_lieu(
-                self.nguoi_dung
-            )
-
-            self.o_loai.blockSignals(True)
-            self.o_loai.clear()
-
-            for loai in self.du_lieu["loai"]:
-                self.o_loai.addItem(
-                    loai["TenLoai"],
-                    loai["MaLoai"],
-                )
-
-            vi_tri = self.o_loai.findData(da_chon)
-
-            if vi_tri >= 0:
-                self.o_loai.setCurrentIndex(vi_tri)
-
-            self.o_loai.blockSignals(False)
-            self.hien_thi()
-
-        except Exception as exc:
-            QMessageBox.critical(
-                self,
-                "Không tải được bảng giá",
-                str(exc),
-            )
-
-    # ===== HIỂN THỊ BẢNG GIÁ =====
-    def hien_thi(self, *_):
-        ma_loai = self.o_loai.currentData()
-
-        if not ma_loai or not self.du_lieu.get("hom_nay"):
-            return
-
-        hom_nay = self.du_lieu["hom_nay"]
-
-        self.phien_ban_dang_sua = None
-        self.nut_luu.setText("Lưu bảng giá")
-        self.nut_huy.hide()
-
-        self.nhan_ngay.setText(
-            "Ngày bắt đầu áp dụng giá mới:"
-        )
-
-        nhom = {}
-
-        for dong in self.du_lieu["gia"]:
-            if dong["MaLoai"] != ma_loai:
-                continue
-
-            ngay = dong["NgayApDung"]
-
-            nhom.setdefault(
-                ngay,
-                {"gia": {}, "phi": set()},
-            )
-
-            nhom[ngay]["gia"][
-                int(dong["SoPhutToiDa"])
-            ] = int(dong["DonGia"])
-
-            nhom[ngay]["phi"].add(
-                int(dong["PhiMatThe"])
-            )
-
-        cac_ngay = sorted(nhom, reverse=True)
-
-        self.nhom = nhom
-        self.cac_ngay = cac_ngay
-
-        ngay_hien_hanh = next(
-            (d for d in cac_ngay if d <= hom_nay),
-            None,
-        )
-
-        hieu_luc = nhom.get(
-            ngay_hien_hanh,
-            {"gia": {}, "phi": set()},
-        )
-
-        if ngay_hien_hanh:
-            self.nhan_hieu_luc.setText(
-                f"Bảng giá hiện hành: áp dụng từ "
-                f"{ngay_hien_hanh:%d/%m/%Y}."
-            )
-        else:
-            self.nhan_hieu_luc.setText(
-                "Loại xe này chưa có bảng giá hiện hành."
-            )
-
-        tham_khao = (
-            nhom[cac_ngay[0]]
-            if cac_ngay else hieu_luc
-        )
-
-        for i, bac in enumerate(CAC_BAC_PHUT):
-            self.bang_muc_gia.item(i, 1).setText(
-                tien(hieu_luc["gia"].get(bac))
-            )
-
-            self.cac_o_gia[i].setValue(
-                tham_khao["gia"].get(bac, 0)
-            )
-
-        self.nhan_phi_mat_the.setText(
-            tien(next(iter(hieu_luc["phi"])))
-            if len(hieu_luc["phi"]) == 1
-            else "—"
-        )
-
-        self.o_phi_mat_the.setValue(
-            next(iter(tham_khao["phi"]))
-            if len(tham_khao["phi"]) == 1
-            else 0
-        )
-
-        ngay_som_nhat = hom_nay + timedelta(days=1)
-
-        if cac_ngay:
-            ngay_som_nhat = max(
-                ngay_som_nhat,
-                cac_ngay[0] + timedelta(days=1),
-            )
-
-        qngay = QDate(
-            ngay_som_nhat.year,
-            ngay_som_nhat.month,
-            ngay_som_nhat.day,
-        )
-
-        self.o_ngay.setMinimumDate(qngay)
-        self.o_ngay.setDate(qngay)
-
-        # ===== LỊCH SỬ =====
-        self.bang_lich_su.blockSignals(True)
-        self.bang_lich_su.clearSelection()
-        self.bang_lich_su.setRowCount(len(cac_ngay))
-
-        for i, ngay in enumerate(cac_ngay):
-            muc = nhom[ngay]
-
-            cot = [ngay.strftime("%d/%m/%Y")]
-
-            cot.extend(
-                tien(muc["gia"].get(bac))
-                for bac in CAC_BAC_PHUT
-            )
-
-            cot.append(
-                tien(next(iter(muc["phi"])))
-                if len(muc["phi"]) == 1
-                else "Không đồng nhất"
-            )
-
-            if ngay > hom_nay:
-                trang_thai = "Sắp áp dụng"
-            elif ngay == ngay_hien_hanh:
-                trang_thai = "Đang áp dụng"
-            else:
-                trang_thai = "Đã hết hiệu lực"
-
-            cot.append(trang_thai)
-
-            for j, noi_dung in enumerate(cot):
-                o = o_bang(noi_dung, 1 <= j <= 7)
-                if j == 8:
-                    mau = "#166534" if ngay == ngay_hien_hanh else "#1D4ED8" if ngay > hom_nay else "#64748B"
-                    o.setForeground(QBrush(QColor(mau)))
-                    font = o.font()
-                    font.setBold(True)
-                    o.setFont(font)
-                    o.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                self.bang_lich_su.setItem(i, j, o)
-
-        self.bang_lich_su.blockSignals(False)
-        self.cap_nhat_nut_lich_su()
-
-    # ===== PHIÊN BẢN ĐƯỢC CHỌN =====
-    def lay_phien_ban_duoc_chon(self):
-        if not self.bang_lich_su.selectedItems():
+    def _gia(self, ngay, loai):
+        m = self.nhom.get(ngay, {}).get(loai)
+        if not m:
             return None
-
-        hang = self.bang_lich_su.currentRow()
-
-        if hang < 0 or hang >= len(self.cac_ngay):
-            return None
-
-        ngay = self.cac_ngay[hang]
-        return ngay, self.nhom[ngay]
-
-    def cap_nhat_nut_lich_su(self):
-        phien_ban = self.lay_phien_ban_duoc_chon()
-        hom_nay = self.du_lieu.get("hom_nay")
-
-        co_quyen = bool(
-            self.phien_ban_dang_sua is None
-            and phien_ban
-            and hom_nay
-            and phien_ban[0] > hom_nay
-        )
-
-        self.nut_sua.setEnabled(co_quyen)
-        self.nut_xoa.setEnabled(co_quyen)
+        return ([m["gia"].get(b) for b in CAC_BAC_PHUT],
+                next(iter(m["phi"])) if len(m["phi"]) == 1 else None)
 
     @staticmethod
-    def gia_goc(phien_ban):
-        ngay, muc = phien_ban
+    def _du(gia):
+        return gia is not None and all(x is not None for x in gia[0]) and gia[1] is not None
 
-        gia = [
-            muc["gia"].get(bac)
-            for bac in CAC_BAC_PHUT
-        ]
+    def _ngay_hien_hanh(self, loai):
+        return next((d for d in self.cac_ngay if d <= self.du_lieu["hom_nay"] and loai in self.nhom[d]), None)
 
-        if (
-            any(x is None for x in gia)
-            or len(muc["phi"]) != 1
-        ):
-            raise ValueError(
-                "Phiên bản giá không có đủ sáu bậc "
-                "hoặc phí mất thẻ không đồng nhất."
-            )
-
-        return (
-            ngay,
-            gia,
-            next(iter(muc["phi"])),
-        )
-
-    # ===== BẮT ĐẦU CHỈNH SỬA =====
-    def bat_dau_chinh_sua(self):
-        phien_ban = self.lay_phien_ban_duoc_chon()
-
-        if (
-            not phien_ban
-            or phien_ban[0] <= self.du_lieu["hom_nay"]
-        ):
-            return
-
+    def lam_moi(self):
         try:
-            ngay_cu, gia_goc, phi_goc = self.gia_goc(
-                phien_ban
-            )
-        except ValueError as loi:
-            QMessageBox.warning(
-                self,
-                "Không sửa được",
-                str(loi),
-            )
+            self.du_lieu = self.service.lay_du_lieu(self.nguoi_dung)
+            self.nhom = {}
+            for d in self.du_lieu["gia"]:
+                m = self.nhom.setdefault(d["NgayApDung"], {}).setdefault(d["MaLoai"], {"gia": {}, "phi": set()})
+                m["gia"][int(d["SoPhutToiDa"])] = int(d["DonGia"])
+                m["phi"].add(int(d["PhiMatThe"]))
+            self.cac_ngay = sorted(self.nhom, reverse=True)
+            self.phien_ban_dang_sua = None
+            self.hien_thi()
+        except Exception as exc:
+            self.nut_luu.setEnabled(False)
+            QMessageBox.critical(self, "Không tải được bảng giá", str(exc))
+
+    def hien_thi(self):
+        loai = self.du_lieu["loai"]
+        labels = ["Mức phí (VNĐ)"] + [x["TenLoai"] for x in loai]
+        for b in (self.bang_hien_hanh, self.bang_muc_gia):
+            b.clearContents()
+            b.setColumnCount(len(labels))
+            b.setHorizontalHeaderLabels(labels)
+            for i, ten in enumerate((*NHAN_BAC, "Phí mất thẻ")):
+                b.setItem(i, 0, o_bang(ten))
+        hien_hanh = []
+        self.cac_o_gia = {}
+        for j, l in enumerate(loai, 1):
+            ma = l["MaLoai"]
+            ngay = self._ngay_hien_hanh(ma)
+            hien_hanh.append(f'{l["TenLoai"]}: {ngay:%d/%m/%Y}' if ngay else f'{l["TenLoai"]}: chưa có giá')
+            g = self._gia(ngay, ma)
+            ds = g[0] + [g[1]] if g else [None]*7
+            for i, v in enumerate(ds):
+                self.bang_hien_hanh.setItem(i, j, o_bang(tien(v), True))
+            gan_nhat = next((d for d in self.cac_ngay if ma in self.nhom[d]), None)
+            mau = self._gia(gan_nhat, ma)
+            ds = mau[0] + [mau[1]] if mau else [None]*7
+            self.cac_o_gia[ma] = []
+            for i, v in enumerate(ds):
+                o = QSpinBox()
+                o.setRange(0, 999_999_999)
+                o.setSingleStep(1000)
+                o.setGroupSeparatorShown(True)
+                o.setAlignment(Qt.AlignmentFlag.AlignRight)
+                o.setKeyboardTracking(False)
+                o.setValue(v if v is not None else 0)
+                self.bang_muc_gia.setCellWidget(i, j, o)
+                self.cac_o_gia[ma].append(o)
+        self.nhan_hieu_luc.setText("BẢNG GIÁ HIỆN HÀNH  |  " + "  ·  ".join(hien_hanh))
+        self.nhan_nhap.setText("BẢNG GIÁ MỚI (nhập giá riêng cho từng loại xe)")
+        self.nut_luu.setText("Lưu bảng giá")
+        self.nut_luu.setEnabled(bool(loai))
+        self.nut_huy.hide()
+        self.nhan_ngay.setText("Ngày bắt đầu áp dụng:")
+        ngay = self.du_lieu["hom_nay"] + timedelta(days=1)
+        if self.cac_ngay:
+            ngay = max(ngay, self.cac_ngay[0] + timedelta(days=1))
+        q = QDate(ngay.year, ngay.month, ngay.day)
+        self.o_ngay.setMinimumDate(q)
+        self.o_ngay.setDate(q)
+        self._ve_lich_su()
+
+    def _ve_lich_su(self):
+        b = self.bang_lich_su
+        b.setRowCount(len(self.cac_ngay))
+        hom_nay = self.du_lieu["hom_nay"]
+        for i, ngay in enumerate(self.cac_ngay):
+            ds = self.nhom[ngay]
+            ten = ", ".join(self._ten(ma) for ma in ds)
+            if ngay > hom_nay:
+                trang_thai, mau = "Sắp áp dụng", "#1D4ED8"
+            else:
+                dem = sum(self._ngay_hien_hanh(ma) == ngay for ma in ds)
+                if dem == len(ds):
+                    trang_thai, mau = "Đang áp dụng", "#166534"
+                elif dem:
+                    trang_thai, mau = "Áp dụng một phần", "#166534"
+                else:
+                    trang_thai, mau = "Đã hết hiệu lực", "#64748B"
+            b.setItem(i, 0, o_bang(ngay.strftime("%d/%m/%Y")))
+            o = o_bang(ten)
+            o.setToolTip(ten)
+            b.setItem(i, 1, o)
+            o = o_bang(trang_thai)
+            o.setForeground(QBrush(QColor(mau)))
+            b.setItem(i, 2, o)
+            w = QWidget()
+            h = QHBoxLayout(w)
+            h.setContentsMargins(4, 2, 4, 2)
+            h.setSpacing(4)
+            xem = QPushButton("Chi tiết")
+            dinh_dang_nut(xem, "phu", 74)
+            xem.clicked.connect(lambda checked=False, d=ngay: self.xem_chi_tiet(d))
+            h.addWidget(xem)
+            if ngay > hom_nay:
+                sua = QPushButton("Chỉnh sửa")
+                dinh_dang_nut(sua, "phu", 85)
+                sua.clicked.connect(lambda checked=False, d=ngay: self.bat_dau_chinh_sua(d))
+                h.addWidget(sua)
+                xoa = QPushButton("Xóa")
+                dinh_dang_nut(xoa, "nguy_hiem", 60)
+                xoa.clicked.connect(lambda checked=False, d=ngay: self.xoa_phien_ban(d))
+                h.addWidget(xoa)
+            b.setCellWidget(i, 3, w)
+
+    def xem_chi_tiet(self, ngay):
+        ds = self.nhom[ngay]
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Bảng giá áp dụng từ " + ngay.strftime("%d/%m/%Y"))
+        dlg.resize(850, 390)
+        cot = QVBoxLayout(dlg)
+        b = self._bang(7, len(ds)+1, ["Mức phí (VNĐ)"] + [self._ten(ma) for ma in ds])
+        for i, ten in enumerate((*NHAN_BAC, "Phí mất thẻ")):
+            b.setItem(i, 0, o_bang(ten))
+        for j, ma in enumerate(ds, 1):
+            g = self._gia(ngay, ma)
+            for i, v in enumerate(g[0]+[g[1]]):
+                b.setItem(i, j, o_bang(tien(v), True))
+        cot.addWidget(b)
+        dong = QPushButton("Đóng")
+        dinh_dang_nut(dong)
+        dong.clicked.connect(dlg.accept)
+        cot.addWidget(dong)
+        dlg.exec()
+
+    def _gia_goc(self, ngay):
+        goc = {ma: self._gia(ngay, ma) for ma in self.nhom[ngay]}
+        if not all(self._du(g) for g in goc.values()):
+            raise ValueError("Bảng giá không đủ sáu bậc hoặc phí mất thẻ không đồng nhất.")
+        return goc
+
+    def bat_dau_chinh_sua(self, ngay):
+        if ngay <= self.du_lieu["hom_nay"]:
             return
+        try:
+            goc = self._gia_goc(ngay)
+            if not set(goc) <= set(self.cac_o_gia):
+                raise ValueError("Có loại xe không còn trong danh mục.")
+            self.phien_ban_dang_sua = (ngay, goc)
+            for ma, ds in self.cac_o_gia.items():
+                for o in ds:
+                    o.setEnabled(ma in goc)
+                if ma in goc:
+                    for o, v in zip(ds, goc[ma][0]+[goc[ma][1]]):
+                        o.setValue(v)
+            mai = self.du_lieu["hom_nay"] + timedelta(days=1)
+            self.o_ngay.setMinimumDate(QDate(mai.year, mai.month, mai.day))
+            self.o_ngay.setDate(QDate(ngay.year, ngay.month, ngay.day))
+            self.nhan_nhap.setText("CHỈNH SỬA BẢNG GIÁ " + ngay.strftime("%d/%m/%Y"))
+            self.nhan_ngay.setText("Ngày áp dụng:")
+            self.nut_luu.setText("Lưu thay đổi")
+            self.nut_huy.show()
+            self.bang_muc_gia.setFocus()
+            self.cuon.ensureWidgetVisible(self.bang_muc_gia)
+        except Exception as e:
+            QMessageBox.warning(self, "Không sửa được", str(e))
 
-        self.phien_ban_dang_sua = {
-            "ma_loai": self.o_loai.currentData(),
-            "ngay_cu": ngay_cu,
-            "gia_goc": gia_goc,
-            "phi_goc": phi_goc,
-        }
-
-        for o, gia in zip(self.cac_o_gia, gia_goc):
-            o.setValue(gia)
-
-        self.o_phi_mat_the.setValue(phi_goc)
-
-        hom_nay = (
-            self.du_lieu["hom_nay"]
-            + timedelta(days=1)
-        )
-
-        self.o_ngay.setMinimumDate(
-            QDate(
-                hom_nay.year,
-                hom_nay.month,
-                hom_nay.day,
-            )
-        )
-
-        self.o_ngay.setDate(
-            QDate(
-                ngay_cu.year,
-                ngay_cu.month,
-                ngay_cu.day,
-            )
-        )
-
-        self.nhan_ngay.setText(
-            "Ngày áp dụng (có thể đổi):"
-        )
-
-        self.nut_luu.setText("Lưu thay đổi")
-        self.nut_huy.show()
-
-        # Ẩn Chỉnh sửa và Xóa khi đang chỉnh sửa
-        self.cap_nhat_nut_lich_su()
-
-    # ===== HỦY CHỈNH SỬA =====
     def huy_chinh_sua(self):
+        self.phien_ban_dang_sua = None
         self.hien_thi()
 
-    # ===== XÓA BẢNG GIÁ SẮP ÁP DỤNG =====
-    def xoa_phien_ban(self):
-        phien_ban = self.lay_phien_ban_duoc_chon()
-
-        if (
-            not phien_ban
-            or phien_ban[0] <= self.du_lieu["hom_nay"]
-        ):
+    def xoa_phien_ban(self, ngay):
+        if ngay <= self.du_lieu["hom_nay"]:
             return
-
         try:
-            ngay_cu, gia_goc, phi_goc = self.gia_goc(
-                phien_ban
-            )
-        except ValueError as loi:
-            QMessageBox.warning(
-                self,
-                "Không xóa được",
-                str(loi),
-            )
-            return
-
-        ten_loai = self.o_loai.currentText()
-
-        xac_nhan = QMessageBox.question(
-            self,
-            "Xóa bảng giá sắp áp dụng",
-            f"Xóa bảng giá {ten_loai} dự kiến "
-            f"áp dụng từ {ngay_cu:%d/%m/%Y}?\n"
-            "Các giá đã áp dụng sẽ được giữ nguyên.",
-        )
-
-        if xac_nhan != QMessageBox.StandardButton.Yes:
-            return
-
-        try:
-            self.service.xoa_bang_gia(
-                self.nguoi_dung,
-                self.o_loai.currentData(),
-                ngay_cu,
-                gia_goc,
-                phi_goc,
-            )
-
-            QMessageBox.information(
-                self,
-                "Đã xóa",
-                "Đã xóa bảng giá chưa áp dụng.",
-            )
-
-            self.lam_moi()
-
-        except Exception as loi:
-            QMessageBox.warning(
-                self,
-                "Không xóa được",
-                str(loi),
-            )
-            self.lam_moi()
-
-    # ===== LƯU BẢNG GIÁ =====
-    def luu_bang_gia(self):
-        ma_loai = self.o_loai.currentData()
-        ten_loai = self.o_loai.currentText()
-
-        ngay = self.o_ngay.date().toPyDate()
-
-        gia = [
-            o.value()
-            for o in self.cac_o_gia
-        ]
-
-        mat_the = self.o_phi_mat_the.value()
-        dang_sua = self.phien_ban_dang_sua
-
-        if dang_sua:
-            if dang_sua["ma_loai"] != ma_loai:
-                QMessageBox.warning(
-                    self,
-                    "Thao tác không hợp lệ",
-                    "Loại xe đã thay đổi. Bấm Làm mới.",
-                )
-                self.lam_moi()
+            goc = self._gia_goc(ngay)
+            ten = ", ".join(self._ten(ma) for ma in goc)
+            if QMessageBox.question(self, "Xóa bảng giá chưa áp dụng",
+                f"Xóa bảng giá ngày {ngay:%d/%m/%Y} của {ten}?\nCác bảng giá đã áp dụng không bị thay đổi.") != QMessageBox.StandardButton.Yes:
                 return
+            self.service.xoa_bang_gia_chung(self.nguoi_dung, ngay, goc)
+            self.lam_moi()
+            QMessageBox.information(self, "Thành công", "Đã xóa bảng giá chưa áp dụng.")
+        except Exception as e:
+            QMessageBox.warning(self, "Không xóa được", str(e))
 
-            thong_bao = (
-                f"Lưu thay đổi bảng giá {ten_loai}, "
-                f"từ ngày "
-                f"{dang_sua['ngay_cu']:%d/%m/%Y} "
-                f"sang ngày {ngay:%d/%m/%Y}?"
-            )
-
-        else:
-            thong_bao = (
-                f"Tạo bảng giá mới cho {ten_loai}, "
-                f"áp dụng từ {ngay:%d/%m/%Y}?"
-            )
-
-        xac_nhan = QMessageBox.question(
-            self,
-            "Xác nhận bảng giá",
-            thong_bao,
-        )
-
-        if xac_nhan != QMessageBox.StandardButton.Yes:
+    def luu_bang_gia(self):
+        ngay = self.o_ngay.date().toPyDate()
+        sua = self.phien_ban_dang_sua
+        keys = sua[1] if sua else self.cac_o_gia
+        bang = {ma: ([o.value() for o in self.cac_o_gia[ma][:6]], self.cac_o_gia[ma][6].value()) for ma in keys}
+        if not bang:
             return
-
         try:
-            if dang_sua:
-                self.service.sua_bang_gia(
-                    self.nguoi_dung,
-                    ma_loai,
-                    dang_sua["ngay_cu"],
-                    ngay,
-                    gia,
-                    mat_the,
-                    dang_sua["gia_goc"],
-                    dang_sua["phi_goc"],
-                )
-
-                QMessageBox.information(
-                    self,
-                    "Đã lưu",
-                    "Đã cập nhật bảng giá sắp áp dụng.",
-                )
-
+            for ma, (gia, phi) in bang.items():
+                try:
+                    self.service._du_lieu_gia(gia, phi)
+                except Exception as e:
+                    raise ValueError(f"{self._ten(ma)}: {e}") from e
+            ten = ", ".join(self._ten(ma) for ma in bang)
+            if QMessageBox.question(self, "Xác nhận bảng giá",
+                f"{'Cập nhật' if sua else 'Tạo'} bảng giá cho {ten}?\nNgày áp dụng: {ngay:%d/%m/%Y}") != QMessageBox.StandardButton.Yes:
+                return
+            if sua:
+                self.service.sua_bang_gia_chung(self.nguoi_dung, sua[0], ngay, bang, sua[1])
             else:
-                self.service.them_bang_gia(
-                    self.nguoi_dung,
-                    ma_loai,
-                    ngay,
-                    gia,
-                    mat_the,
-                )
-
-                QMessageBox.information(
-                    self,
-                    "Đã lưu",
-                    "Đã tạo bảng giá mới.",
-                )
-
+                self.service.them_bang_gia_chung(self.nguoi_dung, ngay, bang)
             self.lam_moi()
-
-        except Exception as loi:
-            QMessageBox.warning(
-                self,
-                "Không lưu được bảng giá",
-                str(loi),
-            )
-            self.lam_moi()
+            QMessageBox.information(self, "Thành công", f"Đã lưu bảng giá cho {len(bang)} loại xe.")
+        except Exception as e:
+            QMessageBox.warning(self, "Không lưu được bảng giá", str(e))
