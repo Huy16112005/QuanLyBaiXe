@@ -60,10 +60,15 @@ def run(s, apply):
         slots[r["MaLoai"]].append(r["MaCho"])
     cards=list(s.execute(text("""
         SELECT "MaThe" FROM "THE_RFID"
-        WHERE "TrangThai"='Trong' ORDER BY "MaThe"
+        WHERE "TrangThai"='Trong'
+          AND "MaThe" LIKE 'THEDM%' AND "MaRFID" LIKE 'DEMO%'
+        ORDER BY "MaThe"
     """)).scalars())
-    if not cards or any(not slots[k] for k in LOAI):
-        raise RuntimeError("Thieu the RFID trong hoac suc chua cua mot loai xe.")
+    targets={"LX01":150,"LX02":40,"LX03":70,"LX04":40}
+    print("Suc chua:", {k:len(slots[k]) for k in LOAI})
+    print("The RFID mo phong trong:",len(cards))
+    if len(cards)<300 or any(len(slots[k])!=v for k,v in targets.items()):
+        raise RuntimeError("Can du 300 cho theo 4 khu va it nhat 300 the mo phong trong.")
     staff=defaultdict(list)
     positions=s.execute(text('SELECT "MaViTri","TenViTri" FROM "VI_TRI"')).mappings().all()
     mapping={r["MaViTri"]:tram(r) for r in positions}
@@ -104,8 +109,8 @@ def run(s, apply):
     candidates=[]
     for day in range(30):
         d=START+timedelta(days=day)
-        # 30-65 yeu cau/ngay, cuoi tuan thay doi; gio cao diem sang/chieu.
-        n=rng.randint(40,65) if d.weekday()<5 else rng.randint(30,48)
+        # Nhu cau gia lap theo quy mo 300 cho, khong ep doanh thu.
+        n=rng.randint(240,340) if d.weekday()<5 else rng.randint(180,260)
         for i in range(n):
             kind=rng.choices(list(LOAI),[55,15,20,10])[0]
             hour=rng.choices([rng.randint(6,10),rng.randint(11,16),rng.randint(17,22),rng.randint(0,5)],[35,30,30,5])[0]
@@ -127,9 +132,11 @@ def run(s, apply):
             skipped["vang hoac thieu ca"]+=1
             continue
         slot=next((x for x in slots[kind] if free(used_slots,x,a,b)),None)
-        card=next((x for x in cards if free(used_cards,x,a,b)),None)
+        # Xoay vong the mo phong, khong dung the RFID that.
+        offset=rng.randrange(len(cards))
+        card=next((x for x in cards[offset:]+cards[:offset] if free(used_cards,x,a,b)),None)
         if slot is None or card is None:
-            skipped["het suc chua hoac the"]+=1
+            skipped["het suc chua" if slot is None else "het the RFID"]+=1
             continue
         # Dung bien so gia lap, khong trung voi du lieu cu.
         while True:
@@ -152,7 +159,15 @@ def run(s, apply):
         print(f"{name}: {len(ds)} luot | {sum((r['tien'] for r in ds),Decimal(0)):,.0f} VND")
     days=Counter(r["ra"].date() for r in rows)
     print("So ngay co doanh thu moi:",len(days),"/30")
-    print("Tong doanh thu moi:",f"{sum((r['tien'] for r in rows),Decimal(0)):,.0f} VND")
+    tong_moi=sum((r['tien'] for r in rows),Decimal(0))
+    cu=s.execute(text("""
+        SELECT COUNT(*), COALESCE(SUM("SoTien"),0) FROM "LUOT_GUI"
+        WHERE "TrangThai"='DaRa' AND "SoTien" IS NOT NULL
+        AND "GioRa">=:tu AND "GioRa"<:den
+    """),{"tu":START,"den":END}).one()
+    print("Tong doanh thu moi:",f"{tong_moi:,.0f} VND")
+    print("Sau khi bo sung:",cu[0]+len(rows),"luot |",f"{cu[1]+tong_moi:,.0f} VND")
+    print("So the mo phong duoc su dung:",len({r["the"] for r in rows}))
     if apply:
         s.execute(text("""
             INSERT INTO "LUOT_GUI" ("MaLuot","MaThe","MaCho","MaLoai","MaNV","MaNVThu",
