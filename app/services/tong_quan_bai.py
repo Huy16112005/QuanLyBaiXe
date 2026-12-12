@@ -13,7 +13,7 @@ from app.services.thanh_toan import (
 
 TEN_LOAI_XE = {
     "LX01": "Xe máy",
-    "LX02": "Xe buýt",
+    "LX02": "Xe khách",
     "LX03": "Xe tải",
     "LX04": "Xe container",
 }
@@ -137,7 +137,7 @@ class TongQuanBaiService:
 
                     WHERE lg."TrangThai" = 'DangGui'
 
-                    ORDER BY lg."GioVao" DESC
+                    ORDER BY lg."GioVao" DESC, lg."MaLuot" DESC
                 """)
             ).mappings().all()
 
