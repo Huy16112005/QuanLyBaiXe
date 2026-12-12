@@ -1,8 +1,7 @@
 """Cham cong theo lich thang va tinh luong theo ca co mat."""
 import calendar
 from datetime import date, datetime, timedelta
-from PyQt6.QtCore import Qt, QDate, QSize
-from PyQt6.QtGui import QIcon, QPixmap, QPainter, QPen, QColor
+from PyQt6.QtCore import Qt, QDate
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton,
     QTableWidget, QTableWidgetItem, QHeaderView, QMessageBox, QTabWidget,
@@ -54,41 +53,14 @@ class GiaoDienTinhLuong(QWidget):
         hang.addWidget(b)
         cot.addLayout(hang)
         self.tabs = QTabWidget()
-        self.tabs.setDocumentMode(True)
-        self.tabs.tabBar().setExpanding(True)
-        self.tabs.setStyleSheet("""
-            QTabWidget::pane {
-                border: 1px solid #DCE6EB;
-                background: #F7F9FA;
-                border-radius: 7px;
-                top: -1px;
-            }
-            QTabWidget::tab-bar {
-                alignment: left;
-            }
-            QTabBar::tab {
-                background: #FFFFFF;
-                color: #26465D;
-                border: 1px solid #CCD8DE;
-                border-radius: 7px;
-                min-width: 165px;
-                min-height: 38px;
-                padding: 0 18px;
-                margin: 0 6px 7px 0;
-                font-size: 14px;
-                font-weight: 600;
-            }
-            QTabBar::tab:selected {
-                background: #008A95;
-                color: #FFFFFF;
-                border-color: #008A95;
-            }
-            QTabBar::tab:!selected:hover {
-                background: #E5F4F5;
-                border-color: #008A95;
-            }
-        """)
-        cot.addWidget(self.tabs, 1)
+        self.tabs.tabBar().setExpanding(False)
+        # Giu giao dien macOS mac dinh; khoang cach deu hai ben cua thanh tab.
+        boc_tabs = QWidget()
+        bo_tabs = QVBoxLayout(boc_tabs)
+        bo_tabs.setContentsMargins(0, 8, 0, 8)
+        bo_tabs.setSpacing(0)
+        bo_tabs.addWidget(self.tabs)
+        cot.addWidget(boc_tabs, 1)
         trang = QWidget()
         layout = QVBoxLayout(trang)
         cuon = QScrollArea()
@@ -118,37 +90,7 @@ class GiaoDienTinhLuong(QWidget):
         self.bang_luong = self._bang(["Mã NV", "Họ tên", "Ca sáng", "Ca chiều", "Ca đêm", "Tổng lương"])
         bo.addWidget(self.bang_luong, 1)
         self.tabs.addTab(trang, "Tính lương")
-        self.tabs.setIconSize(QSize(18, 18))
-        self.tabs.currentChanged.connect(self._cap_nhat_bieu_tuong_tab)
-        self._cap_nhat_bieu_tuong_tab(self.tabs.currentIndex())
         self.tai_du_lieu()
-
-    def _cap_nhat_bieu_tuong_tab(self, selected):
-        for i in range(2):
-            pix = QPixmap(36, 36)
-            pix.fill(Qt.GlobalColor.transparent)
-            pix.setDevicePixelRatio(2.0)
-            p = QPainter(pix)
-            p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            pen = QPen(QColor("#FFFFFF" if i == selected else "#26465D"))
-            pen.setWidthF(1.4)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            p.setPen(pen)
-            if i == 0:
-                p.drawRoundedRect(2, 4, 14, 12, 2, 2)
-                p.drawLine(5, 2, 5, 6)
-                p.drawLine(13, 2, 13, 6)
-                p.drawLine(2, 8, 16, 8)
-                p.drawLine(6, 12, 8, 14)
-                p.drawLine(8, 14, 12, 10)
-            else:
-                p.drawRoundedRect(2, 4, 14, 12, 2, 2)
-                p.drawLine(3, 4, 13, 2)
-                p.drawRoundedRect(10, 8, 6, 5, 1, 1)
-                p.drawPoint(12, 10)
-            p.end()
-            self.tabs.setTabIcon(i, QIcon(pix))
 
     def _bang(self, headers):
         b = QTableWidget(0, len(headers))
