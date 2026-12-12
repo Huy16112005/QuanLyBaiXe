@@ -4,10 +4,11 @@
 from datetime import timedelta
 
 from PyQt6.QtCore import QDate, Qt
+from PyQt6.QtGui import QColor, QBrush
 from PyQt6.QtWidgets import (
     QAbstractItemView, QComboBox, QDateEdit, QHeaderView,
     QHBoxLayout, QLabel, QMessageBox, QPushButton, QSpinBox,
-    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QScrollArea, QFrame,
 )
 
 from app.services.quan_ly_bang_gia import (
@@ -96,7 +97,16 @@ class GiaoDienQuanLyBangGia(QWidget):
         self.lam_moi()
 
     def tao_giao_dien(self):
-        cot = QVBoxLayout(self)
+        goc = QVBoxLayout(self)
+        goc.setContentsMargins(0, 0, 0, 0)
+        cuon = QScrollArea()
+        cuon.setWidgetResizable(True)
+        cuon.setFrameShape(QFrame.Shape.NoFrame)
+        cuon.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        goc.addWidget(cuon)
+        than = QWidget()
+        cuon.setWidget(than)
+        cot = QVBoxLayout(than)
         cot.setContentsMargins(18, 16, 18, 16)
         cot.setSpacing(11)
 
@@ -140,11 +150,11 @@ class GiaoDienQuanLyBangGia(QWidget):
         cot.addWidget(self.nhan_hieu_luc)
 
         # ===== BẢNG NHẬP 6 MỨC GIÁ =====
-        bang = QTableWidget(6, 3)
+        bang = QTableWidget(7, 3)
         bang.setHorizontalHeaderLabels([
-            "Bậc thời gian",
-            "Giá đang áp dụng",
-            "Giá đề xuất (VNĐ)",
+            "Mức phí",
+            "Giá hiện hành",
+            "Giá mới (VNĐ)",
         ])
 
         bang.verticalHeader().hide()
@@ -161,7 +171,18 @@ class GiaoDienQuanLyBangGia(QWidget):
                 QHeaderView.ResizeMode.Stretch,
             )
 
-        bang.setMinimumHeight(263)
+        bang.horizontalHeader().setFixedHeight(32)
+        bang.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        bang.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        bang.setAlternatingRowColors(True)
+        bang.setStyleSheet("""
+            QTableWidget {background: white; alternate-background-color: #F5F8FA;
+                border: 1px solid #DCE6EB; gridline-color: #E2E8EB;}
+            QHeaderView::section {background: #E8EDF1; color: #20354D;
+                padding: 5px; font-weight: 600; border: 0;}
+            QSpinBox {background: white; border: 1px solid #CCD6DC;
+                border-radius: 4px; padding: 3px 6px; color: #20354D;}
+        """)
 
         for i, ten in enumerate(NHAN_BAC):
             bang.setItem(i, 0, o_bang(ten))
@@ -172,41 +193,30 @@ class GiaoDienQuanLyBangGia(QWidget):
             nhap.setSingleStep(1000)
             nhap.setGroupSeparatorShown(True)
             nhap.setSuffix(" đ")
+            nhap.setAlignment(Qt.AlignmentFlag.AlignRight)
+            nhap.setKeyboardTracking(False)
 
             bang.setCellWidget(i, 2, nhap)
-            bang.setRowHeight(i, 34)
+            bang.setRowHeight(i, 36)
 
             self.cac_o_gia.append(nhap)
 
-        self.bang_muc_gia = bang
-        cot.addWidget(bang)
-
-        # ===== PHÍ MẤT THẺ =====
-        hang_phi = QHBoxLayout()
-
-        hang_phi.addWidget(
-            QLabel("Phí mất thẻ hiện tại:")
-        )
-
-        self.nhan_phi_mat_the = QLabel("—")
-        self.nhan_phi_mat_the.setStyleSheet(
-            "font-weight: 600;"
-        )
-        hang_phi.addWidget(self.nhan_phi_mat_the)
-
-        hang_phi.addStretch()
-
-        hang_phi.addWidget(QLabel("Phí mất thẻ mới:"))
-
+        # Phi mat the nam cung hang cot voi cac muc gia gui xe.
+        bang.setItem(6, 0, o_bang("Phí mất thẻ"))
+        self.nhan_phi_mat_the = o_bang("—", True)
+        bang.setItem(6, 1, self.nhan_phi_mat_the)
         self.o_phi_mat_the = QSpinBox()
         self.o_phi_mat_the.setRange(0, 999_999_999)
         self.o_phi_mat_the.setSingleStep(1000)
         self.o_phi_mat_the.setGroupSeparatorShown(True)
         self.o_phi_mat_the.setSuffix(" đ")
-        self.o_phi_mat_the.setMinimumWidth(155)
-
-        hang_phi.addWidget(self.o_phi_mat_the)
-        cot.addLayout(hang_phi)
+        self.o_phi_mat_the.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.o_phi_mat_the.setKeyboardTracking(False)
+        bang.setCellWidget(6, 2, self.o_phi_mat_the)
+        bang.setRowHeight(6, 36)
+        bang.setFixedHeight(32 + 7 * 36 + 2 * bang.frameWidth())
+        self.bang_muc_gia = bang
+        cot.addWidget(bang)
 
         # ===== NGÀY ÁP DỤNG + LƯU / HỦY =====
         hang_luu = QHBoxLayout()
@@ -224,7 +234,7 @@ class GiaoDienQuanLyBangGia(QWidget):
 
         hang_luu.addStretch()
 
-        self.nut_luu = QPushButton("Lưu")
+        self.nut_luu = QPushButton("Lưu bảng giá")
         dinh_dang_nut(self.nut_luu, "chinh", 100)
         self.nut_luu.clicked.connect(self.luu_bang_gia)
         hang_luu.addWidget(self.nut_luu)
@@ -241,7 +251,7 @@ class GiaoDienQuanLyBangGia(QWidget):
         hang_lich_su = QHBoxLayout()
 
         lich_su = QLabel(
-            "LỊCH SỬ BẢNG GIÁ / LỊCH ÁP DỤNG"
+            "LỊCH SỬ BẢNG GIÁ"
         )
         lich_su.setStyleSheet(
             "font-size: 14px;"
@@ -257,7 +267,8 @@ class GiaoDienQuanLyBangGia(QWidget):
         self.nut_sua.clicked.connect(
             self.bat_dau_chinh_sua
         )
-        self.nut_sua.hide()
+        self.nut_sua.setEnabled(False)
+        self.nut_sua.setToolTip("Chọn bảng giá chưa có hiệu lực để chỉnh sửa")
         hang_lich_su.addWidget(self.nut_sua)
 
         self.nut_xoa = QPushButton("Xóa")
@@ -267,7 +278,8 @@ class GiaoDienQuanLyBangGia(QWidget):
         self.nut_xoa.clicked.connect(
             self.xoa_phien_ban
         )
-        self.nut_xoa.hide()
+        self.nut_xoa.setEnabled(False)
+        self.nut_xoa.setToolTip("Chọn bảng giá chưa có hiệu lực để xóa")
         hang_lich_su.addWidget(self.nut_xoa)
 
         cot.addLayout(hang_lich_su)
@@ -305,12 +317,20 @@ class GiaoDienQuanLyBangGia(QWidget):
         )
 
         self.bang_lich_su.horizontalHeader().setSectionResizeMode(
-            QHeaderView.ResizeMode.ResizeToContents
+            QHeaderView.ResizeMode.Stretch
         )
-
-        self.bang_lich_su.horizontalHeader().setStretchLastSection(
-            True
-        )
+        self.bang_lich_su.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.bang_lich_su.horizontalHeader().setSectionResizeMode(8, QHeaderView.ResizeMode.ResizeToContents)
+        self.bang_lich_su.horizontalHeader().setFixedHeight(32)
+        self.bang_lich_su.verticalHeader().setDefaultSectionSize(35)
+        self.bang_lich_su.setAlternatingRowColors(True)
+        self.bang_lich_su.setStyleSheet("""
+            QTableWidget {background: white; alternate-background-color: #F5F8FA;
+                border: 1px solid #DCE6EB; gridline-color: #E2E8EB;}
+            QHeaderView::section {background: #E8EDF1; color: #20354D;
+                padding: 5px; font-weight: 600; border: 0;}
+            QTableWidget::item:selected {background: #D9EFF0; color: #20354D;}
+        """)
 
         self.bang_lich_su.setMinimumHeight(170)
         cot.addWidget(self.bang_lich_su, 1)
@@ -362,7 +382,7 @@ class GiaoDienQuanLyBangGia(QWidget):
         hom_nay = self.du_lieu["hom_nay"]
 
         self.phien_ban_dang_sua = None
-        self.nut_luu.setText("Lưu")
+        self.nut_luu.setText("Lưu bảng giá")
         self.nut_huy.hide()
 
         self.nhan_ngay.setText(
@@ -489,14 +509,15 @@ class GiaoDienQuanLyBangGia(QWidget):
             cot.append(trang_thai)
 
             for j, noi_dung in enumerate(cot):
-                self.bang_lich_su.setItem(
-                    i,
-                    j,
-                    o_bang(
-                        noi_dung,
-                        1 <= j <= 7,
-                    ),
-                )
+                o = o_bang(noi_dung, 1 <= j <= 7)
+                if j == 8:
+                    mau = "#166534" if ngay == ngay_hien_hanh else "#1D4ED8" if ngay > hom_nay else "#64748B"
+                    o.setForeground(QBrush(QColor(mau)))
+                    font = o.font()
+                    font.setBold(True)
+                    o.setFont(font)
+                    o.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.bang_lich_su.setItem(i, j, o)
 
         self.bang_lich_su.blockSignals(False)
         self.cap_nhat_nut_lich_su()
@@ -525,8 +546,8 @@ class GiaoDienQuanLyBangGia(QWidget):
             and phien_ban[0] > hom_nay
         )
 
-        self.nut_sua.setVisible(co_quyen)
-        self.nut_xoa.setVisible(co_quyen)
+        self.nut_sua.setEnabled(co_quyen)
+        self.nut_xoa.setEnabled(co_quyen)
 
     @staticmethod
     def gia_goc(phien_ban):
@@ -611,7 +632,7 @@ class GiaoDienQuanLyBangGia(QWidget):
             "Ngày áp dụng (có thể đổi):"
         )
 
-        self.nut_luu.setText("Lưu")
+        self.nut_luu.setText("Lưu thay đổi")
         self.nut_huy.show()
 
         # Ẩn Chỉnh sửa và Xóa khi đang chỉnh sửa
