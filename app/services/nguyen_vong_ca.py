@@ -9,6 +9,7 @@ from datetime import date, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from unicodedata import normalize
+from zoneinfo import ZoneInfo
 
 
 def _chuan(v):
@@ -45,6 +46,26 @@ def _ngay_tuan(v):
         except ValueError:
             pass
     raise ValueError("Tuần bắt đầu phải là ngày thứ Hai, định dạng YYYY-MM-DD.")
+
+
+def _tuan_hien_tai():
+    hom_nay = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
+    return hom_nay - timedelta(days=hom_nay.weekday())
+
+
+def _giu_tuan_chua_qua(du_lieu):
+    moc = _tuan_hien_tai()
+    # Khoa bat thuong khong duoc tu dong xoa.
+    kq = {}
+    for khoa, ds in du_lieu.items():
+        try:
+            tuan = date.fromisoformat(khoa)
+        except (TypeError, ValueError):
+            kq[khoa] = ds
+            continue
+        if tuan.weekday() != 0 or tuan >= moc:
+            kq[khoa] = ds
+    return kq
 
 
 def doc_nguyen_vong(tep, danh_muc):
@@ -92,11 +113,20 @@ def doc_nguyen_vong(tep, danh_muc):
 
     ket_qua = {}
     lap = 0
+    moc = _tuan_hien_tai()
     for stt, row in enumerate(rows[1:], 2):
         if not any(str(x or "").strip() for x in row):
             continue
         def cell(i):
             return row[i] if i < len(row) else None
+        try:
+            tuan = _ngay_tuan(cell(cot_tuan)) if form_chung else tuan_co_dinh
+        except ValueError as e:
+            raise ValueError(f"Dòng {stt}: {e}") from e
+        if tuan.weekday() != 0:
+            raise ValueError(f"Dòng {stt}: {tuan:%d/%m/%Y} không phải thứ Hai.")
+        if tuan < moc:
+            continue
         ma = str(cell(cot_nv) or "").strip().upper()
         m = re.fullmatch(r".+\s+[–—-]\s+(NV\d+)", ma)
         if m:
@@ -107,12 +137,6 @@ def doc_nguyen_vong(tep, danh_muc):
                 continue
             raise ValueError(f"Dòng {stt}: mã nhân viên không hợp lệ: {ma}")
         nv = nv_hop_le[ma]
-        try:
-            tuan = _ngay_tuan(cell(cot_tuan)) if form_chung else tuan_co_dinh
-        except ValueError as e:
-            raise ValueError(f"Dòng {stt}: {e}") from e
-        if tuan.weekday() != 0:
-            raise ValueError(f"Dòng {stt}: {tuan:%d/%m/%Y} không phải thứ Hai.")
         lich = {}
         for i, c in enumerate(cot):
             d = tuan + timedelta(days=i)
@@ -129,7 +153,7 @@ def doc_nguyen_vong(tep, danh_muc):
             lap += 1
         nhom[nv] = lich
     if not ket_qua:
-        raise ValueError("Tệp chưa có phản hồi.")
+        raise ValueError("Tệp chưa có phản hồi của tuần hiện tại hoặc các tuần sắp tới.")
     return ket_qua, lap
 
 
@@ -148,13 +172,13 @@ def tai_nguyen_vong():
         kq = json.load(f)
     if not isinstance(kq, dict):
         raise ValueError("Dữ liệu nguyện vọng cục bộ không hợp lệ.")
-    return kq
+    moi = _giu_tuan_chua_qua(kq)
+    if moi != kq:
+        _ghi_nguyen_vong(moi)
+    return moi
 
 
-def luu_nhieu_tuan(du_lieu):
-    """Thay snapshot cac tuan trong tep; cac tuan khac van giu nguyen."""
-    tong = tai_nguyen_vong()
-    tong.update(du_lieu)
+def _ghi_nguyen_vong(tong):
     p = _duong_dan()
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = None
@@ -169,7 +193,16 @@ def luu_nhieu_tuan(du_lieu):
     return tong
 
 
+def luu_nhieu_tuan(du_lieu):
+    """Cap nhat snapshot, chi giu tuan hien tai va cac tuan chua qua."""
+    tong = tai_nguyen_vong()
+    tong.update(du_lieu)
+    return _ghi_nguyen_vong(_giu_tuan_chua_qua(tong))
+
+
 def ca_dang_ky(du_lieu, ma_nv, ngay):
     """None = chua phan hoi; [] = khong the lam; list = ca co the lam."""
     dau = ngay - timedelta(days=ngay.weekday())
+    if dau < _tuan_hien_tai():
+        return None
     return du_lieu.get(dau.isoformat(), {}).get(ma_nv, {}).get(ngay.isoformat())
