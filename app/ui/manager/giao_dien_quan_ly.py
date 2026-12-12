@@ -28,7 +28,7 @@ MENU_QUAN_LY = [
     ("quan_ly_the", "Quản lý thẻ RFID", "QT"),
     ("the_rfid", "Xử lý mất thẻ RFID", "RF"),
     ("su_co", "Xử lý sự cố", "SC"),
-    ("bao_cao", "Báo cáo & thống kê", "BC"),
+    ("bao_cao", "Thống kê doanh thu", "BC"),
 ]
 
 MO_TA_CHUC_NANG = {
@@ -459,6 +459,10 @@ class GiaoDienQuanLy(QWidget):
                 nguoi_dung=self.nguoi_dung
             )
 
+
+        if ma_muc == "bao_cao":
+            from app.ui.manager.bao_cao_thong_ke import GiaoDienThongKeDoanhThu
+            return GiaoDienThongKeDoanhThu(nguoi_dung=self.nguoi_dung)
 
         return self.tao_trang_chua_co(ma_muc)
 
