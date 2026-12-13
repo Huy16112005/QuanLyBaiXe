@@ -1,4 +1,4 @@
-"""Du lieu luot gui GIA LAP thang 11/2026, chi cho quan_ly_bai_xe_test.
+"""Du lieu luot gui GIA LAP thang 11 hoac 01-13/12/2026, chi cho quan_ly_bai_xe_test.
 Mac dinh xem truoc, --apply ghi du lieu. Khong sua/xoa luot cu.
 """
 import argparse
@@ -17,9 +17,6 @@ from sqlalchemy import text
 from app.database.ket_noi import SessionLocal
 from app.services.thanh_toan import PaymentService
 
-START = datetime(2026,11,1)
-END = datetime(2026,12,1)
-PREFIX = "LGDM2611"
 LOAI = {"LX01":"Xe may","LX02":"Xe khach","LX03":"Xe tai","LX04":"Container"}
 
 def norm(v):
@@ -40,11 +37,25 @@ def tram(row):
         return huong+"2"
     return None
 
-def run(s, apply):
+def run(s, apply, month=11):
     if s.execute(text("SELECT current_database()")).scalar_one() != "quan_ly_bai_xe_test":
         raise RuntimeError("Chi chay tren quan_ly_bai_xe_test.")
-    if s.execute(text("SELECT LOCALTIMESTAMP")).scalar_one() < END:
-        raise RuntimeError("Thang 11/2026 chua ket thuc.")
+    now = s.execute(text("SELECT CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh'")).scalar_one()
+    START = datetime(2026,month,1)
+    if month == 11:
+        END = datetime(2026,12,1)
+        if now < END:
+            raise RuntimeError("Thang 11/2026 chua ket thuc.")
+    elif month == 12:
+        # Chi tao lich su den het 13/12; khong tao luot ra trong tuong lai.
+        END = min(now.replace(minute=0,second=0,microsecond=0), datetime(2026,12,14))
+        if END <= START:
+            raise RuntimeError("Chua den ky demo thang 12/2026.")
+    else:
+        raise ValueError("Chi ho tro thang 11 va 12/2026.")
+    PREFIX = f"LGDM26{month:02d}"
+    so_ngay = (END.date()-START.date()).days + int(END.time() != time.min)
+    print(f"Ky gia lap: {START:%d/%m/%Y %H:%M} - {END:%d/%m/%Y %H:%M} (khong gom moc cuoi)")
     if apply:
         s.execute(text('LOCK TABLE "LUOT_GUI" IN SHARE ROW EXCLUSIVE MODE'))
     old = s.execute(text('SELECT COUNT(*) FROM "LUOT_GUI" WHERE "MaLuot" LIKE :p'),{"p":PREFIX+"%"}).scalar_one()
@@ -58,17 +69,17 @@ def run(s, apply):
         ORDER BY cd."MaCho"
     """)).mappings():
         slots[r["MaLoai"]].append(r["MaCho"])
+    # Thang 11 giu nguyen pham vi cu; thang 12 dung moi the co san.
+    loc_the = """ AND "MaThe" LIKE 'THEDM%' AND "MaRFID" LIKE 'DEMO%' """ if month == 11 else ""
     cards=list(s.execute(text("""
         SELECT "MaThe" FROM "THE_RFID"
         WHERE "TrangThai"='Trong'
-          AND "MaThe" LIKE 'THEDM%' AND "MaRFID" LIKE 'DEMO%'
-        ORDER BY "MaThe"
-    """)).scalars())
+    """ + loc_the + ' ORDER BY "MaThe"')).scalars())
     targets={"LX01":150,"LX02":40,"LX03":70,"LX04":40}
     print("Suc chua:", {k:len(slots[k]) for k in LOAI})
-    print("The RFID mo phong trong:",len(cards))
+    print("The RFID du dieu kien:",len(cards))
     if len(cards)<300 or any(len(slots[k])!=v for k,v in targets.items()):
-        raise RuntimeError("Can du 300 cho theo 4 khu va it nhat 300 the mo phong trong.")
+        raise RuntimeError("Can du 300 cho theo 4 khu va it nhat 300 the co san.")
     staff=defaultdict(list)
     positions=s.execute(text('SELECT "MaViTri","TenViTri" FROM "VI_TRI"')).mappings().all()
     mapping={r["MaViTri"]:tram(r) for r in positions}
@@ -93,9 +104,9 @@ def run(s, apply):
         match=[n for a,b,n in staff[code] if a<=t<b]
         return match[0] if len(match)==1 else None
     if any(not staff[k] for k in ("v1","v2","r1","r2")):
-        raise RuntimeError("Thieu lich cham cong co mat tai cong thang 11.")
+        raise RuntimeError("Thieu lich cham cong co mat tai cong trong ky demo.")
     used_slots,used_cards=defaultdict(list),defaultdict(list)
-    existing_plates=set(s.execute(text('SELECT DISTINCT "BienSoVao" FROM "LUOT_GUI"')).scalars())
+    existing_plates={re.sub(r"[^A-Z0-9]", "", str(v or "").upper()) for v in s.execute(text('SELECT DISTINCT "BienSoVao" FROM "LUOT_GUI"')).scalars()}
     for r in s.execute(text("""
         SELECT "MaCho","MaThe","GioVao","GioRa"
         FROM "LUOT_GUI" WHERE "GioVao"<:den AND ("GioRa" IS NULL OR "GioRa">:tu)
@@ -105,9 +116,9 @@ def run(s, apply):
         used_cards[r["MaThe"]].append((a,b))
     def free(book,key,a,b):
         return all(b<=x or a>=y for x,y in book[key])
-    rng=random.Random(261101)
+    rng=random.Random(260001+month*100)
     candidates=[]
-    for day in range(30):
+    for day in range(so_ngay):
         d=START+timedelta(days=day)
         # Nhu cau gia lap theo quy mo 300 cho, khong ep doanh thu.
         n=rng.randint(240,340) if d.weekday()<5 else rng.randint(180,260)
@@ -132,7 +143,7 @@ def run(s, apply):
             skipped["vang hoac thieu ca"]+=1
             continue
         slot=next((x for x in slots[kind] if free(used_slots,x,a,b)),None)
-        # Xoay vong the mo phong, khong dung the RFID that.
+        # Xoay vong tat ca the du dieu kien trong ky.
         offset=rng.randrange(len(cards))
         card=next((x for x in cards[offset:]+cards[:offset] if free(used_cards,x,a,b)),None)
         if slot is None or card is None:
@@ -146,7 +157,7 @@ def run(s, apply):
                 existing_plates.add(plate)
                 break
         fee=svc.tinh_phi_gui_xe(kind,a,b)["PhiGuiXe"]
-        ident=PREFIX+uuid5(NAMESPACE_URL,f"qlbx-demo-202611-{day}-{i}").hex[:12].upper()
+        ident=PREFIX+uuid5(NAMESPACE_URL,f"qlbx-demo-2026{month:02d}-{day}-{i}").hex[:12].upper()
         rows.append(dict(ma=ident,the=card,cho=slot,loai=kind,nv=n1,thu=n2,bien=plate,vao=a,ra=b,tien=fee))
         used_slots[slot].append((a,b))
         used_cards[card].append((a,b))
@@ -158,7 +169,8 @@ def run(s, apply):
         ds=[r for r in rows if r["loai"]==kind]
         print(f"{name}: {len(ds)} luot | {sum((r['tien'] for r in ds),Decimal(0)):,.0f} VND")
     days=Counter(r["ra"].date() for r in rows)
-    print("So ngay co doanh thu moi:",len(days),"/30")
+    print("So ngay co doanh thu moi:",len(days),f"/{so_ngay}")
+    print("Ngay co luot ra gia lap:",", ".join(f"{d:%d/%m}: {n}" for d,n in sorted(days.items())))
     tong_moi=sum((r['tien'] for r in rows),Decimal(0))
     cu=s.execute(text("""
         SELECT COUNT(*), COALESCE(SUM("SoTien"),0) FROM "LUOT_GUI"
@@ -167,7 +179,7 @@ def run(s, apply):
     """),{"tu":START,"den":END}).one()
     print("Tong doanh thu moi:",f"{tong_moi:,.0f} VND")
     print("Sau khi bo sung:",cu[0]+len(rows),"luot |",f"{cu[1]+tong_moi:,.0f} VND")
-    print("So the mo phong duoc su dung:",len({r["the"] for r in rows}))
+    print("So the duoc su dung:",len({r["the"] for r in rows}))
     if apply:
         s.execute(text("""
             INSERT INTO "LUOT_GUI" ("MaLuot","MaThe","MaCho","MaLoai","MaNV","MaNVThu",
@@ -180,7 +192,8 @@ def run(s, apply):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--month",type=int,choices=(11,12),default=11)
     p.add_argument("--apply",action="store_true")
     args=p.parse_args()
     with SessionLocal.begin() as session:
-        run(session,args.apply)
+        run(session,args.apply,args.month)
