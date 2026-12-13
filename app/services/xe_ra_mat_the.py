@@ -340,7 +340,7 @@ class XeRaMatTheService:
                 """),
                 {
                     "gio_ra": gio_ra,
-                    "bien_so_ra": bien_so_ra.strip().upper(),
+                    "bien_so_ra": bien_so_chuan,
                     "tong_tien": tong_tien,
                     "ma_nv": tai_khoan["MaNV"],
                     "ma_luot": ma_luot,
@@ -374,7 +374,7 @@ class XeRaMatTheService:
         return {
             "MaLuot": ma_luot,
             "MaBBMT": ma_bien_ban,
-            "BienSoRa": bien_so_ra.strip().upper(),
+            "BienSoRa": bien_so_chuan,
             "GioRa": gio_ra,
             "PhiGuiXe": phi_gui,
             "PhiMatThe": phi_mat_the,
