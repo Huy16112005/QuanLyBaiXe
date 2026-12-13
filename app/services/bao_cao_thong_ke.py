@@ -61,9 +61,14 @@ class DichVuThongKeDoanhThu:
                       AND gia."DonGiaCa" IS NULL
                 ) AS thieu_don_gia,
                 COUNT(*) FILTER (
-                    WHERE NOT pc."DaXacNhanCong"
+                    WHERE NOT COALESCE(pc."DaXacNhanCong", FALSE)
+                      AND (pc."Ngay" + ca."GioKetThuc"
+                           + CASE WHEN ca."GioKetThuc" <= ca."GioBatDau"
+                                  THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END)
+                          <= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')
                 ) AS chua_xac_nhan
                 FROM "PHAN_CONG" pc
+                JOIN "CA_LAM" ca ON ca."MaCa" = pc."MaCa"
                 LEFT JOIN LATERAL (
                     SELECT dg."DonGiaCa"
                     FROM "DON_GIA_CA" dg
