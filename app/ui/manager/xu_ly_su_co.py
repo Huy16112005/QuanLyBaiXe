@@ -30,6 +30,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from app.ui.shared.bien_so import gan_chuan_hoa_bien_so
 from app.services.xu_ly_su_co import (
     XuLySuCoService,
     LoiXuLySuCo,
@@ -223,6 +224,7 @@ class GiaoDienXuLySuCo(QWidget):
         hang_tim = QHBoxLayout()
 
         self.o_bien_so = QLineEdit()
+        gan_chuan_hoa_bien_so(self.o_bien_so)
         self.o_bien_so.setMinimumHeight(36)
         self.o_bien_so.setMaxLength(25)
         self.o_bien_so.setPlaceholderText(
@@ -370,6 +372,7 @@ class GiaoDienXuLySuCo(QWidget):
         # Tra cứu hồ sơ đã lưu, độc lập với ô tra cứu lượt gửi.
         hang_loc = QHBoxLayout()
         self.o_tim_ho_so = QLineEdit()
+        gan_chuan_hoa_bien_so(self.o_tim_ho_so)
         self.o_tim_ho_so.setPlaceholderText(
             "Tìm hồ sơ theo biển số hoặc mã biên bản..."
         )
