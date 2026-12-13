@@ -527,6 +527,10 @@ class GiaoDienQuanLyNhanVien(QWidget):
             nguoi_dung
         )
         self.danh_sach = []
+        self.trang = 1
+        self.tong_trang = 1
+        self.kich_thuoc_trang = 25
+        self.bo_loc = ("", "DangLam")
 
         self.tao_giao_dien()
         self.tai_du_lieu()
@@ -565,7 +569,7 @@ class GiaoDienQuanLyNhanVien(QWidget):
             "hoặc tên đăng nhập..."
         )
         self.o_tim_kiem.returnPressed.connect(
-            self.tai_du_lieu
+            self.tim_kiem
         )
         hang_tim.addWidget(
             self.o_tim_kiem, 1
@@ -593,7 +597,7 @@ class GiaoDienQuanLyNhanVien(QWidget):
         self.loc_trang_thai.setMinimumHeight(32)
 
         self.loc_trang_thai.currentIndexChanged.connect(
-            self.tai_du_lieu
+            self.tim_kiem
         )
 
         hang_tim.addWidget(self.loc_trang_thai)
@@ -601,7 +605,7 @@ class GiaoDienQuanLyNhanVien(QWidget):
 
         nut_tim = QPushButton("Tìm")
         nut_tim.clicked.connect(
-            self.tai_du_lieu
+            self.tim_kiem
         )
 
         nut_lam_moi = QPushButton(
@@ -719,6 +723,23 @@ class GiaoDienQuanLyNhanVien(QWidget):
             self.bang, 1
         )
 
+        hang_trang = QHBoxLayout()
+        self.nhan_ket_qua = QLabel("Hiển thị 0–0 / 0 nhân viên")
+        hang_trang.addWidget(self.nhan_ket_qua)
+        hang_trang.addStretch()
+        self.nut_truoc = QPushButton("‹ Trước")
+        self.nut_sau = QPushButton("Sau ›")
+        self.nhan_trang = QLabel("1/1")
+        for nut in (self.nut_truoc, self.nut_sau):
+            nut.setStyleSheet(STYLE_NUT + "QPushButton:disabled {color:#A3B4BD; background:#F0F5F6;}")
+            nut.setMinimumHeight(32)
+        self.nut_truoc.clicked.connect(lambda: self.doi_trang(-1))
+        self.nut_sau.clicked.connect(lambda: self.doi_trang(1))
+        hang_trang.addWidget(self.nut_truoc)
+        hang_trang.addWidget(self.nhan_trang)
+        hang_trang.addWidget(self.nut_sau)
+        cot.addLayout(hang_trang)
+
     def dong_bo_google_forms(self):
         try:
             ds = QuanLyCaLamService(self.service.nguoi_dung).lay_danh_muc()["nhan_vien"]
@@ -733,20 +754,26 @@ class GiaoDienQuanLyNhanVien(QWidget):
         except Exception as e:
             QMessageBox.warning(self, "Không đồng bộ được", str(e))
 
+    def tim_kiem(self, *_):
+        self.bo_loc = (
+            self.o_tim_kiem.text(),
+            self.loc_trang_thai.currentData(),
+        )
+        self.trang = 1
+        self.tai_du_lieu()
+
+    def doi_trang(self, buoc):
+        trang_cu = self.trang
+        self.trang = max(1, min(self.tong_trang, self.trang + buoc))
+        if not self.tai_du_lieu():
+            self.trang = trang_cu
+
     def tai_du_lieu(self):
         try:
-            
-            danh_sach_goc = (
-                self.service.lay_danh_sach_nhan_vien(
-                    self.o_tim_kiem.text()
-                )
-            )
+            tu_khoa, trang_thai = self.bo_loc
+            danh_sach_goc = self.service.lay_danh_sach_nhan_vien(tu_khoa)
 
-            trang_thai = (
-                self.loc_trang_thai.currentData()
-            )
-
-            self.danh_sach = [
+            danh_sach_loc = [
                 nv for nv in danh_sach_goc
                 if (
                     not trang_thai
@@ -757,9 +784,18 @@ class GiaoDienQuanLyNhanVien(QWidget):
 
 
             tong = self.service.dem_nhan_vien()
-            self.bang.setRowCount(
-                len(self.danh_sach)
-            )
+            tong_loc = len(danh_sach_loc)
+            self.tong_trang = max(1, (tong_loc + self.kich_thuoc_trang - 1) // self.kich_thuoc_trang)
+            self.trang = min(max(1, self.trang), self.tong_trang)
+            bo = (self.trang - 1) * self.kich_thuoc_trang
+            self.danh_sach = danh_sach_loc[bo:bo + self.kich_thuoc_trang]
+            self.bang.setRowCount(len(self.danh_sach))
+            dau = bo + 1 if self.danh_sach else 0
+            cuoi = bo + len(self.danh_sach) if self.danh_sach else 0
+            self.nhan_ket_qua.setText(f"Hiển thị {dau}–{cuoi} / {tong_loc} nhân viên")
+            self.nhan_trang.setText(f"{self.trang}/{self.tong_trang}")
+            self.nut_truoc.setEnabled(self.trang > 1)
+            self.nut_sau.setEnabled(self.trang < self.tong_trang)
 
             for hang, nv in enumerate(
                 self.danh_sach
@@ -836,11 +872,11 @@ class GiaoDienQuanLyNhanVien(QWidget):
 
             self.nhan_tong.setText(
                 f"Tổng nhân viên: {tong}  |  "
-                f"Đang hiển thị: "
-                f"{len(self.danh_sach)}"
+                f"Kết quả lọc: {tong_loc}"
             )
 
             self.bang.clearSelection()
+            return True
 
         except Exception as exc:
             QMessageBox.warning(
@@ -848,6 +884,7 @@ class GiaoDienQuanLyNhanVien(QWidget):
                 "Không thể tải nhân viên",
                 str(exc),
             )
+            return False
 
     
     def lam_moi(self):
@@ -857,7 +894,7 @@ class GiaoDienQuanLyNhanVien(QWidget):
         self.loc_trang_thai.setCurrentIndex(1)
         self.loc_trang_thai.blockSignals(False)
 
-        self.tai_du_lieu()
+        self.tim_kiem()
 
     def nhan_vien_chon(self):
         hang = self.bang.currentRow()
