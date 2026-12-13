@@ -81,15 +81,16 @@ class BieuDoChiPhi(QWidget):
     def __init__(self):
         super().__init__()
         self.tong=None
-        self.setMinimumHeight(124)
+        self.setFixedHeight(76)
     def cap_nhat(self,tong):
         self.tong=tong
+        dt,cp=tong["tong"],tong["chi_phi"]
+        self.setFixedHeight(76 if dt>0 and 0<=cp<=dt else 104)
         self.update()
     def paintEvent(self,event):
         p=QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.fillRect(self.rect(),QColor("white"))
-        p.setFont(QFont("Arial",10))
         if not self.tong:
             p.end()
             return
@@ -98,11 +99,26 @@ class BieuDoChiPhi(QWidget):
         w=max(1,self.width()-32)
         if dt>0 and 0<=cp<=dt:
             ty_le=cp/dt
-            p.fillRect(QRectF(16,12,w*ty_le,26),QColor("#D97775"))
-            p.fillRect(QRectF(16+w*ty_le,12,w*(1-ty_le),26),QColor("#008A95"))
-            p.setPen(QColor("#20354D"))
-            p.drawText(QRectF(16,45,w,22),Qt.AlignmentFlag.AlignLeft,f"Chi phí (đỏ): {ty_le*100:.2f}%  |  Còn lại (xanh): {(1-ty_le)*100:.2f}%")
+            p.setFont(QFont("Arial",12,QFont.Weight.Bold))
+            items=[
+                (QRectF(16,12,w*ty_le,38),"#D97775",f"Chi phí: {ty_le*100:.2f}%"),
+                (QRectF(16+w*ty_le,12,w*(1-ty_le),38),"#008A95",f"Còn lại: {(1-ty_le)*100:.2f}%"),
+            ]
+            for rect,mau,nhan in items:
+                p.fillRect(rect,QColor(mau))
+            for i,(rect,mau,nhan) in enumerate(items):
+                if rect.width()>=p.fontMetrics().horizontalAdvance(nhan)+12:
+                    p.setPen(QColor("#FFFFFF"))
+                    p.drawText(rect,Qt.AlignmentFlag.AlignCenter,nhan)
+                else:
+                    # Tỷ lệ quá nhỏ hoặc bằng 0: vẫn hiện đủ chữ,
+                    # không làm sai chiều rộng thanh theo tỷ lệ thực.
+                    p.setPen(QColor("#A62E2E" if i==0 else "#006E77"))
+                    p.setFont(QFont("Arial",10))
+                    p.drawText(QRectF(16,52,w,20),Qt.AlignmentFlag.AlignLeft if i==0 else Qt.AlignmentFlag.AlignRight,nhan)
+                    p.setFont(QFont("Arial",12,QFont.Weight.Bold))
         else:
+            p.setFont(QFont("Arial",10))
             muc=max(dt,cp,1)
             p.setPen(QColor("#20354D"))
             p.drawText(QRectF(16,4,w,19),Qt.AlignmentFlag.AlignLeft,f"Doanh thu (xanh): {tien(dt)}")
@@ -110,8 +126,6 @@ class BieuDoChiPhi(QWidget):
             p.drawText(QRectF(16,40,w,19),Qt.AlignmentFlag.AlignLeft,f"Chi phí (đỏ): {tien(cp)}")
             p.fillRect(QRectF(16,61,w*max(0,cp)/muc,12),QColor("#D97775"))
             p.drawText(QRectF(16,76,w,20),Qt.AlignmentFlag.AlignLeft,"Chi phí vượt doanh thu" if cp>dt else "Chưa có doanh thu và chi phí trong kỳ")
-        p.setPen(QColor("#536D82"))
-        p.drawText(QRectF(16,101,w,20),Qt.AlignmentFlag.AlignLeft,"Chỉ gồm chi phí bồi thường và tiền lương.")
         p.end()
 
 class GiaoDienThongKeDoanhThu(QWidget):
