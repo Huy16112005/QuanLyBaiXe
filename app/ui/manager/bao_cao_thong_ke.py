@@ -1,14 +1,39 @@
 """Dashboard doanh thu, khong can thu vien bieu do ngoai PyQt6."""
 from calendar import monthrange
-from datetime import date
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from PyQt6.QtCore import Qt, QDate, QRectF
-from PyQt6.QtGui import QColor, QPainter, QFont, QPen
-from PyQt6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QGridLayout,QLabel,QComboBox,QDateEdit,QSpinBox,QScrollArea,QFrame,QTableWidget,QTableWidgetItem,QHeaderView,QFileDialog,QMessageBox,QAbstractItemView)
+from PyQt6.QtGui import QColor, QPainter, QFont, QPen, QFontMetrics
+from PyQt6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QGridLayout,QLabel,QComboBox,QDateEdit,QSpinBox,QScrollArea,QFrame,QTableWidget,QTableWidgetItem,QHeaderView,QFileDialog,QMessageBox,QAbstractItemView,QToolTip)
 from app.ui.manager.ca_lam_phan_cong import nut
 from app.services.bao_cao_thong_ke import DichVuThongKeDoanhThu
 
 def tien(v):
     return f"{v:,.0f}".replace(",", ".")+" đ"
+
+def trieu(v):
+    if 0 < v < 5000:
+        return "<0,01"
+    return f"{v/1000000:.2f}".replace(".", ",")
+
+def du_lieu_bieu_do(d):
+    """Chỉ ẩn mốc tương lai trên biểu đồ, không thay đổi báo cáo/Excel."""
+    now=datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).replace(tzinfo=None)
+    moc=datetime.combine(d["tu"],datetime.min.time())
+    nhom=d["nhom"]
+    if nhom=="month":
+        moc=moc.replace(day=1)
+    rows=[]
+    for r in d["thoi_gian"]:
+        if moc>now:
+            break
+        nhan=moc.strftime("%m/%Y" if nhom=="month" else "%d/%m/%Y %H:00" if nhom=="hour" else "%d/%m/%Y")
+        rows.append(dict(r,nhan_day_du=nhan))
+        if nhom=="month":
+            moc=moc.replace(year=moc.year+(moc.month==12),month=moc.month%12+1)
+        else:
+            moc+=timedelta(hours=1) if nhom=="hour" else timedelta(days=1)
+    return rows
 
 MAU = ["#008A95","#5CAAC5","#607FAF","#A89AC7"]
 
@@ -18,11 +43,30 @@ class BieuDo(QWidget):
         self.tron=tron
         self.rows=[]
         self.setMinimumHeight(240)
+        self.setMouseTracking(not tron)
     def cap_nhat(self, rows):
         self.rows=rows
         if not self.tron:
-            self.setMinimumWidth(max(300,32+36*len(rows)))
+            fm=QFontMetrics(QFont("Arial",10))
+            rong=max((max(fm.horizontalAdvance(trieu(r["tong"])),fm.horizontalAdvance(r["ten"])) for r in rows),default=0)
+            self.setMinimumWidth(max(300,32+max(56,rong+16)*len(rows)))
+            QToolTip.hideText()
         self.update()
+    def mouseMoveEvent(self,event):
+        if not self.tron and self.rows:
+            x=event.position().x()
+            w=self.width()-32
+            if w>0 and 16<=x<self.width()-16:
+                i=int((x-16)*len(self.rows)/w)
+                r=self.rows[i]
+                QToolTip.showText(event.globalPosition().toPoint(),f"{r.get('nhan_day_du',r['ten'])}\nDoanh thu: {tien(r['tong'])}\nLượt đã thanh toán: {r['luot']}",self)
+                return
+        QToolTip.hideText()
+        super().mouseMoveEvent(event)
+    def leaveEvent(self,event):
+        if not self.tron:
+            QToolTip.hideText()
+        super().leaveEvent(event)
     def paintEvent(self, event):
         p=QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -65,14 +109,9 @@ class BieuDo(QWidget):
             maxv=max(float(r["tong"]) for r in self.rows)
             p.setFont(QFont("Arial",10))
             fm=p.fontMetrics()
-            nhan_tien=[tien(r["tong"]) if r["tong"]>0 else "" for r in self.rows]
-            rong_tien=max((fm.horizontalAdvance(t) for t in nhan_tien),default=0)
-            xoay_tien=rong_tien+8>dx
-            xoay_ngay=any(fm.horizontalAdvance(r["ten"])+4>dx for r in self.rows)
-            top=(rong_tien if xoay_tien else fm.height())+16
-            bottom=h-(max((fm.horizontalAdvance(r["ten"]) for r in self.rows),default=0)+16 if xoay_ngay else 32)
-            bottom=max(top+30,bottom)
-            # Giu cac duong luoi, bo so tien tren truc doc.
+            top,bottom=48,h-32
+            p.setPen(QColor("#536D82"))
+            p.drawText(QRectF(left,5,right-left,20),Qt.AlignmentFlag.AlignRight|Qt.AlignmentFlag.AlignVCenter,"Đơn vị: triệu đồng")
             for i in range(5):
                 y=bottom-(bottom-top)*i/4
                 p.setPen(QPen(QColor("#DFE8ED")))
@@ -80,28 +119,12 @@ class BieuDo(QWidget):
             for i,r in enumerate(self.rows):
                 bh=(bottom-top)*max(0,float(r["tong"]))/maxv
                 x=left+i*dx
-                tam=x+dx/2
-                p.fillRect(QRectF(x+dx*.16,bottom-bh,dx*.68,bh),QColor("#008A95"))
+                p.fillRect(QRectF(x+dx*.16,bottom-bh,min(dx*.68,72),bh).translated(max(0,(dx*.68-72)/2),0),QColor("#008A95"))
                 p.setPen(QColor("#20354D"))
-                nhan=nhan_tien[i]
-                if nhan:
-                    if xoay_tien:
-                        p.save()
-                        p.translate(tam,bottom-bh-5)
-                        p.rotate(-90)
-                        p.drawText(QRectF(0,-fm.height()/2,rong_tien+4,fm.height()),Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignVCenter,nhan)
-                        p.restore()
-                    else:
-                        p.drawText(QRectF(x,bottom-bh-fm.height()-4,dx,fm.height()),Qt.AlignmentFlag.AlignCenter,nhan)
+                if r["tong"]>0:
+                    p.drawText(QRectF(x,bottom-bh-fm.height()-4,dx,fm.height()),Qt.AlignmentFlag.AlignCenter,trieu(r["tong"]))
                 p.setPen(QColor("#536D82"))
-                if xoay_ngay:
-                    p.save()
-                    p.translate(tam,bottom+6)
-                    p.rotate(90)
-                    p.drawText(QRectF(0,-fm.height()/2,max(10,h-bottom-6),fm.height()),Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignVCenter,r["ten"])
-                    p.restore()
-                else:
-                    p.drawText(QRectF(x,bottom+5,dx,25),Qt.AlignmentFlag.AlignCenter,r["ten"])
+                p.drawText(QRectF(x,bottom+5,dx,25),Qt.AlignmentFlag.AlignCenter,r["ten"])
         p.end()
 
 class BieuDoChiPhi(QWidget):
@@ -299,7 +322,7 @@ class GiaoDienThongKeDoanhThu(QWidget):
         self.nhan_canh_bao.setText(" ".join(canh_bao))
         self.nhan_canh_bao.setVisible(bool(canh_bao))
         self.co_cau.cap_nhat(d["tong"])
-        self.bar.cap_nhat(d["thoi_gian"])
+        self.bar.cap_nhat(du_lieu_bieu_do(d))
         self.pie.cap_nhat(d["loai_xe"])
         self.bang.setRowCount(len(d["loai_xe"])+1)
         total=d["tong"]["tong"]
