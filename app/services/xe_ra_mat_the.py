@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
+from app.services.bien_so import kiem_tra_bien_so
 from app.database.ket_noi import SessionLocal
 from app.services.xu_ly_xe_ra import (
     CheckoutService,
@@ -224,14 +225,10 @@ class XeRaMatTheService:
     ):
         """Thu tiền và cho xe ra, giữ RFID ở trạng thái Mat."""
 
-        bien_so_chuan = self._chuan_hoa_bien_so(
-            bien_so_ra
-        )
-
-        if not bien_so_chuan or len(bien_so_chuan) > 20:
-            raise LoiXuLyXeRa(
-                "Biển số xe ra không hợp lệ."
-            )
+        try:
+            bien_so_chuan = kiem_tra_bien_so(bien_so_ra)
+        except ValueError as exc:
+            raise LoiXuLyXeRa(str(exc)) from exc
 
         tien_da_thu = self._so_tien(
             so_tien_da_thu,
