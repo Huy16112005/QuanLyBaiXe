@@ -74,7 +74,7 @@ class BieuDoChiPhi(QWidget):
     def __init__(self):
         super().__init__()
         self.tong=None
-        self.setMinimumHeight(105)
+        self.setMinimumHeight(124)
     def cap_nhat(self,tong):
         self.tong=tong
         self.update()
@@ -94,15 +94,17 @@ class BieuDoChiPhi(QWidget):
             p.fillRect(QRectF(16,12,w*ty_le,26),QColor("#D97775"))
             p.fillRect(QRectF(16+w*ty_le,12,w*(1-ty_le),26),QColor("#008A95"))
             p.setPen(QColor("#20354D"))
-            p.drawText(QRectF(16,45,w,22),Qt.AlignmentFlag.AlignLeft,f"Chi phí: {ty_le*100:.2f}%  |  Còn lại: {(1-ty_le)*100:.2f}%")
+            p.drawText(QRectF(16,45,w,22),Qt.AlignmentFlag.AlignLeft,f"Chi phí (đỏ): {ty_le*100:.2f}%  |  Còn lại (xanh): {(1-ty_le)*100:.2f}%")
         else:
             muc=max(dt,cp,1)
-            p.fillRect(QRectF(16,10,w*max(0,dt)/muc,18),QColor("#008A95"))
-            p.fillRect(QRectF(16,38,w*max(0,cp)/muc,18),QColor("#D97775"))
             p.setPen(QColor("#20354D"))
-            p.drawText(QRectF(16,62,w,25),Qt.AlignmentFlag.AlignLeft,"Chi phí vượt doanh thu" if cp>dt else "Chưa có doanh thu và chi phí trong kỳ")
+            p.drawText(QRectF(16,4,w,19),Qt.AlignmentFlag.AlignLeft,f"Doanh thu (xanh): {tien(dt)}")
+            p.fillRect(QRectF(16,25,w*max(0,dt)/muc,12),QColor("#008A95"))
+            p.drawText(QRectF(16,40,w,19),Qt.AlignmentFlag.AlignLeft,f"Chi phí (đỏ): {tien(cp)}")
+            p.fillRect(QRectF(16,61,w*max(0,cp)/muc,12),QColor("#D97775"))
+            p.drawText(QRectF(16,76,w,20),Qt.AlignmentFlag.AlignLeft,"Chi phí vượt doanh thu" if cp>dt else "Chưa có doanh thu và chi phí trong kỳ")
         p.setPen(QColor("#536D82"))
-        p.drawText(QRectF(16,83,w,20),Qt.AlignmentFlag.AlignLeft,"Chỉ gồm chi phí bồi thường và tiền lương.")
+        p.drawText(QRectF(16,101,w,20),Qt.AlignmentFlag.AlignLeft,"Chỉ gồm chi phí bồi thường và tiền lương.")
         p.end()
 
 class GiaoDienThongKeDoanhThu(QWidget):
@@ -113,7 +115,7 @@ class GiaoDienThongKeDoanhThu(QWidget):
         self.du_lieu=None
         root=QVBoxLayout(self)
         root.setContentsMargins(15,15,15,15)
-        title=QLabel("THỐNG KÊ DOANH THU")
+        title=QLabel("THỐNG KÊ DOANH THU & CHI PHÍ")
         title.setStyleSheet("font-size:21px;font-weight:700;color:#20354D")
         root.addWidget(title)
         hang=QHBoxLayout()
@@ -162,13 +164,16 @@ class GiaoDienThongKeDoanhThu(QWidget):
             card.setStyleSheet("QFrame {background:white;border:1px solid #DCE6EB;border-radius:8px;} QLabel {border:0;}")
             box=QVBoxLayout(card)
             label=QLabel(t)
-            label.setStyleSheet("color:#647F99;font-weight:600")
+            label.setStyleSheet("color:#647F99;font-weight:600;font-size:12px")
+            label.setWordWrap(True)
             box.addWidget(label)
             value=QLabel("—")
             value.setStyleSheet("font-size:22px;font-weight:700;color:" + ("#C0392B" if k in ("boi_thuong","luong","chi_phi") else "#008A95"))
             box.addWidget(value)
             self.nhan[k]=value
-            grid.addWidget(card,i//2,i%2)
+            grid.addWidget(card,i//4,i%4)
+        for cot in range(4):
+            grid.setColumnStretch(cot,1)
         bo.addLayout(grid)
         ghi_chu=QLabel("Bồi thường theo ngày lập biên bản; lương theo ca đã xác nhận có mặt, tính theo ngày bắt đầu ca. Chưa gồm các chi phí vận hành khác.")
         ghi_chu.setWordWrap(True)
@@ -230,7 +235,7 @@ class GiaoDienThongKeDoanhThu(QWidget):
         self.nhan["con_lai"].setStyleSheet("font-size:22px;font-weight:700;color:" + ("#C0392B" if d["tong"]["con_lai"]<0 else "#008A95"))
         canh_bao=[]
         if d["tong"]["ca_chua_xac_nhan"]:
-            canh_bao.append(f'{d["tong"]["ca_chua_xac_nhan"]} phân công chưa xác nhận chấm công, chưa tính lương.')
+            canh_bao.append(f'{d["tong"]["ca_chua_xac_nhan"]} phân công đã kết thúc ca nhưng chưa xác nhận chấm công, chưa tính lương.')
         if d["tong"]["ca_thieu_don_gia"]:
             canh_bao.append(f'{d["tong"]["ca_thieu_don_gia"]} ca có mặt thiếu đơn giá, chưa tính lương.')
         self.nhan_canh_bao.setText(" ".join(canh_bao))
@@ -250,7 +255,7 @@ class GiaoDienThongKeDoanhThu(QWidget):
         d=self.du_lieu
         if not d:
             return
-        path,_=QFileDialog.getSaveFileName(self,"Xuất thống kê doanh thu",f"Doanh_thu_{d['tu']:%Y%m%d}_{d['den']:%Y%m%d}.xlsx","Excel (*.xlsx)")
+        path,_=QFileDialog.getSaveFileName(self,"Xuất thống kê doanh thu và chi phí",f"Doanh_thu_chi_phi_{d['tu']:%Y%m%d}_{d['den']:%Y%m%d}.xlsx","Excel (*.xlsx)")
         if not path:
             return
         if not path.lower().endswith(".xlsx"):
@@ -260,7 +265,7 @@ class GiaoDienThongKeDoanhThu(QWidget):
             from openpyxl.styles import Font,PatternFill
             from openpyxl.utils import get_column_letter
             wb=Workbook()
-            for i,(name,rows) in enumerate([("Tổng hợp doanh thu",[d["tong"]]),("Theo thời gian",d["thoi_gian"]),("Theo loại xe",d["loai_xe"])]):
+            for i,(name,rows) in enumerate([("Tổng hợp doanh thu và chi phí",[d["tong"]]),("Theo thời gian",d["thoi_gian"]),("Theo loại xe",d["loai_xe"])]):
                 ws=wb.active if i==0 else wb.create_sheet()
                 ws.title=name
                 ws.append([f"Kỳ: {d['tu']:%d/%m/%Y} – {d['den']:%d/%m/%Y}"])
@@ -286,7 +291,7 @@ class GiaoDienThongKeDoanhThu(QWidget):
                     ws.append([])
                     ws.append(["Bồi thường theo ngày lập biên bản; lương theo ngày bắt đầu ca đã xác nhận có mặt."])
                     ws.append(["Chưa bao gồm các chi phí vận hành khác."])
-                    ws.append(["Phân công chưa xác nhận",d["tong"]["ca_chua_xac_nhan"]])
+                    ws.append(["Phân công đã kết thúc ca chưa xác nhận",d["tong"]["ca_chua_xac_nhan"]])
                     ws.append(["Ca có mặt thiếu đơn giá",d["tong"]["ca_thieu_don_gia"]])
             wb.save(path)
             QMessageBox.information(self,"Đã xuất Excel",path)
