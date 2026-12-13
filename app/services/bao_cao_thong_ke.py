@@ -50,6 +50,30 @@ class DichVuThongKeDoanhThu:
                 FROM "BIEN_BAN_SU_CO"
                 WHERE "NgayLap" >= :tu AND "NgayLap" < :den
             """), {"tu":tu, "den":den + timedelta(days=1)}).scalar_one()
+            # Cùng quy tắc với DichVuTinhLuong: ca đã xác nhận có mặt,
+            # đơn giá có hiệu lực vào ngày bắt đầu ca (kể cả ca đêm).
+            luong = session.execute(text("""
+                SELECT COALESCE(SUM(gia."DonGiaCa") FILTER (
+                    WHERE pc."DaXacNhanCong" AND pc."DuCa"
+                ), 0) AS tien_luong,
+                COUNT(*) FILTER (
+                    WHERE pc."DaXacNhanCong" AND pc."DuCa"
+                      AND gia."DonGiaCa" IS NULL
+                ) AS thieu_don_gia,
+                COUNT(*) FILTER (
+                    WHERE NOT pc."DaXacNhanCong"
+                ) AS chua_xac_nhan
+                FROM "PHAN_CONG" pc
+                LEFT JOIN LATERAL (
+                    SELECT dg."DonGiaCa"
+                    FROM "DON_GIA_CA" dg
+                    WHERE dg."MaCa" = pc."MaCa"
+                      AND dg."NgayApDungDGC" <= pc."Ngay"
+                    ORDER BY dg."NgayApDungDGC" DESC
+                    LIMIT 1
+                ) gia ON TRUE
+                WHERE pc."Ngay" BETWEEN :tu AND :den
+            """), {"tu":tu, "den":den}).mappings().one()
         moc = bat_dau.replace(day=1) if nhom == "month" else bat_dau
         theo_tg = {}
         while moc < ket_thuc:
@@ -66,6 +90,10 @@ class DichVuThongKeDoanhThu:
             _cong(theo_loai.setdefault(r["loai"],_muc(str(r["loai"]))),r)
             _cong(theo_tg[r["moc"]],r)
         tong["boi_thuong"] = Decimal(boi_thuong)
-        tong["con_lai"] = tong["tong"] - tong["boi_thuong"]
+        tong["luong"] = Decimal(luong["tien_luong"])
+        tong["chi_phi"] = tong["boi_thuong"] + tong["luong"]
+        tong["con_lai"] = tong["tong"] - tong["chi_phi"]
+        tong["ca_chua_xac_nhan"] = luong["chua_xac_nhan"]
+        tong["ca_thieu_don_gia"] = luong["thieu_don_gia"]
         return {"tu":tu, "den":den, "nhom":nhom, "tong":tong,
                 "thoi_gian":list(theo_tg.values()), "loai_xe":list(theo_loai.values())}
