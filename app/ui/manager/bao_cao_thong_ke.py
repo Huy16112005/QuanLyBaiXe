@@ -3,7 +3,7 @@ from calendar import monthrange
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from PyQt6.QtCore import Qt, QDate, QRectF
-from PyQt6.QtGui import QColor, QPainter, QFont, QPen, QFontMetrics
+from PyQt6.QtGui import QColor, QPainter, QFont, QPen
 from PyQt6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QGridLayout,QLabel,QComboBox,QDateEdit,QSpinBox,QScrollArea,QFrame,QTableWidget,QTableWidgetItem,QHeaderView,QFileDialog,QMessageBox,QAbstractItemView,QToolTip)
 from app.ui.manager.ca_lam_phan_cong import nut
 from app.services.bao_cao_thong_ke import DichVuThongKeDoanhThu
@@ -33,6 +33,20 @@ def du_lieu_bieu_do(d):
             moc=moc.replace(year=moc.year+(moc.month==12),month=moc.month%12+1)
         else:
             moc+=timedelta(hours=1) if nhom=="hour" else timedelta(days=1)
+    # Với khoảng tùy chọn dài, gộp các mốc liền nhau để luôn có <=31 cột.
+    # Chỉ gộp khi vẽ; dữ liệu thống kê và Excel giữ nguyên.
+    if len(rows)>31:
+        buoc=(len(rows)+30)//31
+        gom=[]
+        for i in range(0,len(rows),buoc):
+            ds=rows[i:i+buoc]
+            r=dict(ds[0])
+            for key in ("luot","gui","mat","tong"):
+                r[key]=sum(x[key] for x in ds)
+            r["nhan_day_du"]=ds[0]["nhan_day_du"]+" – "+ds[-1]["nhan_day_du"]
+            r["ghi_chu_nhom"]=f"Mỗi cột tối đa {buoc} "+("tháng" if nhom=="month" else "ngày")
+            gom.append(r)
+        return gom
     return rows
 
 MAU = ["#008A95","#5CAAC5","#607FAF","#A89AC7"]
@@ -47,9 +61,6 @@ class BieuDo(QWidget):
     def cap_nhat(self, rows):
         self.rows=rows
         if not self.tron:
-            fm=QFontMetrics(QFont("Arial",10))
-            rong=max((max(fm.horizontalAdvance(trieu(r["tong"])),fm.horizontalAdvance(r["ten"])) for r in rows),default=0)
-            self.setMinimumWidth(max(300,32+max(56,rong+16)*len(rows)))
             QToolTip.hideText()
         self.update()
     def mouseMoveEvent(self,event):
@@ -107,10 +118,19 @@ class BieuDo(QWidget):
             left,right=16,w-16
             dx=(right-left)/len(self.rows)
             maxv=max(float(r["tong"]) for r in self.rows)
-            p.setFont(QFont("Arial",10))
-            fm=p.fontMetrics()
+            # Co chữ theo chiều rộng thực của mỗi cột, không ép khung cuộn.
+            for co_chu in (10,9,8,7):
+                p.setFont(QFont("Arial",co_chu))
+                fm=p.fontMetrics()
+                rong=max(max(fm.horizontalAdvance(trieu(r["tong"])),fm.horizontalAdvance(r["ten"])) for r in self.rows)
+                if rong+3<=dx:
+                    break
+            buoc_nhan=max(1,int((rong+3)/max(1,dx)+0.999))
             top,bottom=48,h-32
             p.setPen(QColor("#536D82"))
+            ghi_chu=self.rows[0].get("ghi_chu_nhom")
+            if ghi_chu:
+                p.drawText(QRectF(left,5,right-left,20),Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignVCenter,ghi_chu)
             p.drawText(QRectF(left,5,right-left,20),Qt.AlignmentFlag.AlignRight|Qt.AlignmentFlag.AlignVCenter,"Đơn vị: triệu đồng")
             for i in range(5):
                 y=bottom-(bottom-top)*i/4
@@ -121,10 +141,15 @@ class BieuDo(QWidget):
                 x=left+i*dx
                 p.fillRect(QRectF(x+dx*.16,bottom-bh,min(dx*.68,72),bh).translated(max(0,(dx*.68-72)/2),0),QColor("#008A95"))
                 p.setPen(QColor("#20354D"))
-                if r["tong"]>0:
-                    p.drawText(QRectF(x,bottom-bh-fm.height()-4,dx,fm.height()),Qt.AlignmentFlag.AlignCenter,trieu(r["tong"]))
-                p.setPen(QColor("#536D82"))
-                p.drawText(QRectF(x,bottom+5,dx,25),Qt.AlignmentFlag.AlignCenter,r["ten"])
+                if i%buoc_nhan==0:
+                    # Khi cửa sổ quá hẹp, giảm mật độ nhãn nhưng giữ đủ cột.
+                    # Rê chuột vẫn xem được chính xác mọi mốc.
+                    label_w=min(dx*buoc_nhan,w)
+                    label_x=max(0,min(x+(dx-label_w)/2,w-label_w))
+                    if r["tong"]>0:
+                        p.drawText(QRectF(label_x,bottom-bh-fm.height()-4,label_w,fm.height()),Qt.AlignmentFlag.AlignCenter,trieu(r["tong"]))
+                    p.setPen(QColor("#536D82"))
+                    p.drawText(QRectF(label_x,bottom+5,label_w,25),Qt.AlignmentFlag.AlignCenter,r["ten"])
         p.end()
 
 class BieuDoChiPhi(QWidget):
@@ -262,14 +287,8 @@ class GiaoDienThongKeDoanhThu(QWidget):
         self.title_bar.setStyleSheet(style_muc)
         bo.addWidget(self.title_bar)
         self.bar=BieuDo()
-        self.bar.setMinimumHeight(310)
-        cuon_bieu_do=QScrollArea()
-        cuon_bieu_do.setWidgetResizable(True)
-        cuon_bieu_do.setFrameShape(QFrame.Shape.NoFrame)
-        cuon_bieu_do.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        cuon_bieu_do.setFixedHeight(335)
-        cuon_bieu_do.setWidget(self.bar)
-        bo.addWidget(cuon_bieu_do)
+        self.bar.setFixedHeight(310)
+        bo.addWidget(self.bar)
         tieu_de_loai=QLabel("DOANH THU THEO LOẠI XE")
         tieu_de_loai.setStyleSheet(style_muc)
         bo.addWidget(tieu_de_loai)
