@@ -1,4 +1,5 @@
 
+import re
 from uuid import uuid4
 
 from sqlalchemy import text
@@ -14,6 +15,25 @@ LOAI_XE_THEO_TRAM = {
 
 class LoiTiepNhanXe(Exception):
     """Loi nghiep vu khi tiep nhan xe."""
+
+
+def chuan_hoa_bien_so(bien_so, ma_loai):
+    """Kiểm tra định dạng phổ thông, không xác minh đăng ký xe."""
+    bien_so = str(bien_so or "").strip().upper()
+    if not bien_so:
+        raise LoiTiepNhanXe("Chưa có biển số xe.")
+    if len(bien_so) > 20 or not re.fullmatch(r"[A-Z0-9 .-]+", bien_so):
+        raise LoiTiepNhanXe("Biển số xe chứa ký tự không hợp lệ hoặc quá dài.")
+    chuan = re.sub(r"[ .-]", "", bien_so)
+    # Xe máy: hai ký tự số đầu, sê-ri chữ hoặc chữ/số, 4–5 số cuối.
+    # Xe lớn: sê-ri một hoặc hai chữ (hỗ trợ cả định dạng cũ).
+    mau = (r"[0-9]{2}[A-Z][A-Z0-9]?[0-9]{4,5}"
+           if ma_loai == "LX01"
+           else r"[0-9]{2}[A-Z]{1,2}[0-9]{4,5}")
+    if not re.fullmatch(mau, chuan):
+        vi_du = "65B1-789.12" if ma_loai == "LX01" else "65C-123.45"
+        raise LoiTiepNhanXe(f"Biển số xe không đúng định dạng. Ví dụ: {vi_du}.")
+    return chuan
 
 
 class ParkingService:
@@ -33,18 +53,18 @@ class ParkingService:
         # 1. Kiem tra tram lam viec
         if ma_tram not in LOAI_XE_THEO_TRAM:
             raise LoiTiepNhanXe(
-                "Tram nay khong duoc tiep nhan xe vao."
+                "Trạm này không được tiếp nhận xe vào."
             )
 
         if ma_loai not in LOAI_XE_THEO_TRAM[ma_tram]:
             raise LoiTiepNhanXe(
-                "Loai xe khong phu hop voi tram dang chon."
+                "Loại xe không phù hợp với trạm đang chọn."
             )
 
         # 2. Kiem tra du lieu dau vao
         if not nguoi_dung or not nguoi_dung.get("MaTK"):
             raise LoiTiepNhanXe(
-                "Ban chua dang nhap vao he thong."
+                "Bạn chưa đăng nhập vào hệ thống."
             )
 
         ma_rfid = ma_rfid.strip()
@@ -56,20 +76,16 @@ class ParkingService:
             )
 
         if not ma_rfid:
-            raise LoiTiepNhanXe("Chua co ma the RFID.")
+            raise LoiTiepNhanXe("Chưa có mã thẻ RFID.")
 
-        if not bien_so_vao:
-            raise LoiTiepNhanXe("Chua co bien so xe.")
-
-        if len(bien_so_vao) > 20:
-            raise LoiTiepNhanXe("Bien so xe qua dai.")
+        bien_so_chuan = chuan_hoa_bien_so(bien_so_vao, ma_loai)
 
         if (
             bien_so_nhan_dien_vao is not None
             and len(bien_so_nhan_dien_vao) > 20
         ):
             raise LoiTiepNhanXe(
-                "Bien so nhan dien AI qua dai."
+                "Biển số nhận diện AI quá dài."
             )
 
         # MaLuot co toi da 20 ky tu
@@ -98,10 +114,25 @@ class ParkingService:
                 }
             ).mappings().first()
 
-            if tai_khoan is None:
+            if tai_khoan is None or tai_khoan["VaiTro"] != "NhanVien":
                 raise LoiTiepNhanXe(
-                    "Tai khoan khong duoc phep thao tac."
+                    "Tài khoản không được phép thao tác."
                 )
+
+            # Tuần tự hóa tiếp nhận cùng biển số giữa các trạm.
+            # Khóa tự giải phóng khi giao dịch commit hoặc rollback.
+            session.execute(text("""
+                SELECT pg_advisory_xact_lock(48120519, hashtext(:bien_so))
+            """), {"bien_so": bien_so_chuan})
+            trung = session.execute(text("""
+                SELECT 1 FROM "LUOT_GUI"
+                WHERE "TrangThai" = 'DangGui'
+                  AND regexp_replace(upper("BienSoVao"), '[^A-Z0-9]', '', 'g')
+                      = :bien_so
+                LIMIT 1
+            """), {"bien_so": bien_so_chuan}).first()
+            if trung:
+                raise LoiTiepNhanXe("Xe có biển số này đang gửi trong bãi.")
 
             # 4. Kiem tra va khoa the RFID
             the = session.execute(
@@ -118,12 +149,17 @@ class ParkingService:
 
             if the is None:
                 raise LoiTiepNhanXe(
-                    "The RFID chua duoc dang ky."
+                    "Thẻ RFID chưa được đăng ký."
                 )
 
             if the["TrangThai"] != "Trong":
+                ly_do = {
+                    "DangSuDung": "Thẻ RFID đang được sử dụng.",
+                    "BiKhoa": "Thẻ RFID đã bị khóa.",
+                    "Mat": "Thẻ RFID đã được báo mất.",
+                }
                 raise LoiTiepNhanXe(
-                    "The RFID khong o trang thai Trong."
+                    ly_do.get(the["TrangThai"], "Thẻ RFID không khả dụng.")
                 )
 
             # 5. Tim cho dau dung loai xe
@@ -145,7 +181,7 @@ class ParkingService:
 
             if cho_dau is None:
                 raise LoiTiepNhanXe(
-                    "Khu vuc cua loai xe nay da het cho."
+                    "Khu vực của loại xe này đã hết chỗ."
                 )
 
             ma_the = the["MaThe"]
