@@ -79,6 +79,7 @@ class ParkingService:
             raise LoiTiepNhanXe("Chưa có mã thẻ RFID.")
 
         bien_so_chuan = chuan_hoa_bien_so(bien_so_vao, ma_loai)
+        bien_so_vao = bien_so_chuan  # Lưu biển số đã chuẩn hóa.
 
         if (
             bien_so_nhan_dien_vao is not None
