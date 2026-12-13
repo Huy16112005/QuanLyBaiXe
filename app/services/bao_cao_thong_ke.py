@@ -42,6 +42,14 @@ class DichVuThongKeDoanhThu:
                     AND lg."GioRa" >= :tu AND lg."GioRa" < :den
                 GROUP BY 1, 2 ORDER BY 1, 2
             """), {"nhom":nhom, "tu":bat_dau, "den":ket_thuc}).mappings().all()
+            # Bồi thường là chi phí riêng, tính theo ngày lập biên bản.
+            # Không JOIN vào lượt gửi để tránh nhân đôi doanh thu hoặc bỏ
+            # sót sự cố của xe chưa thanh toán / thanh toán ở kỳ khác.
+            boi_thuong = session.execute(text("""
+                SELECT COALESCE(SUM("SoTienBoiThuong"), 0)
+                FROM "BIEN_BAN_SU_CO"
+                WHERE "NgayLap" >= :tu AND "NgayLap" < :den
+            """), {"tu":tu, "den":den + timedelta(days=1)}).scalar_one()
         moc = bat_dau.replace(day=1) if nhom == "month" else bat_dau
         theo_tg = {}
         while moc < ket_thuc:
@@ -57,5 +65,7 @@ class DichVuThongKeDoanhThu:
             _cong(tong,r)
             _cong(theo_loai.setdefault(r["loai"],_muc(str(r["loai"]))),r)
             _cong(theo_tg[r["moc"]],r)
+        tong["boi_thuong"] = Decimal(boi_thuong)
+        tong["con_lai"] = tong["tong"] - tong["boi_thuong"]
         return {"tu":tu, "den":den, "nhom":nhom, "tong":tong,
                 "thoi_gian":list(theo_tg.values()), "loai_xe":list(theo_loai.values())}
