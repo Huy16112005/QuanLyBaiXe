@@ -1,3 +1,4 @@
+from app.ui.shared.bien_so import gan_chuan_hoa_bien_so
 
 """Giao diện xe ra: quét RFID hoặc tra cứu xe đã xử lý mất thẻ."""
 
@@ -612,6 +613,7 @@ class GiaoDienXuLyXeRa(QWidget):
         )
 
         self.o_bien_so = LineEdit()
+        gan_chuan_hoa_bien_so(self.o_bien_so)
         self.o_bien_so.setMinimumHeight(43)
 
         self.o_bien_so.setPlaceholderText(
