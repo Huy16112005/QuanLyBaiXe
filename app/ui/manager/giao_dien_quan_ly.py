@@ -28,7 +28,7 @@ MENU_QUAN_LY = [
     ("quan_ly_the", "Quản lý thẻ RFID", "QT"),
     ("the_rfid", "Xử lý mất thẻ RFID", "RF"),
     ("su_co", "Xử lý sự cố", "SC"),
-    ("bao_cao", "Thống kê doanh thu", "BC"),
+    ("bao_cao", "Thống kê doanh thu & chi phí", "BC"),
 ]
 
 MO_TA_CHUC_NANG = {
@@ -38,7 +38,7 @@ MO_TA_CHUC_NANG = {
     "bang_gia": "Quản lý bảng giá giữ xe theo loại xe.",
     "quan_ly_the": "Xem danh sách, thêm, khóa, mở khóa và tra cứu lịch sử sử dụng thẻ RFID.",
     "the_rfid": "Tra cứu, lập và in biên bản mất thẻ RFID.",
-    "bao_cao": "Thống kê lượt gửi xe và doanh thu.",
+    "bao_cao": "Thống kê lượt gửi xe, doanh thu và chi phí.",
 }
 
 
