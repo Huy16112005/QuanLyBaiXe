@@ -33,7 +33,7 @@ from qfluentwidgets import (
 
 from app.services.xu_ly_xe_ra import CheckoutService
 from app.services.tra_cuu_luot_gui import TraCuuLuotGuiService
-from app.ui.shared.phieu_thanh_toan import xuat_phieu_thanh_toan
+from app.ui.shared.phieu_thanh_toan import in_phieu_thanh_toan
 from app.services.xe_ra_mat_the import XeRaMatTheService
 from app.services.xem_bien_ban_mat_the import (
     XemBienBanMatTheService,
@@ -692,11 +692,11 @@ class GiaoDienXuLyXeRa(QWidget):
         """)
 
         cot.addWidget(self.thong_bao)
-        self.nut_xuat_phieu = PushButton("Xuất phiếu thanh toán")
-        self.nut_xuat_phieu.setFixedHeight(32)
-        self.nut_xuat_phieu.clicked.connect(self.xuat_phieu_vua_thanh_toan)
-        self.nut_xuat_phieu.hide()
-        cot.addWidget(self.nut_xuat_phieu, 0, Qt.AlignmentFlag.AlignLeft)
+        self.nut_in_phieu = PushButton("In phiếu thanh toán")
+        self.nut_in_phieu.setFixedHeight(32)
+        self.nut_in_phieu.clicked.connect(self.in_phieu_vua_thanh_toan)
+        self.nut_in_phieu.hide()
+        cot.addWidget(self.nut_in_phieu, 0, Qt.AlignmentFlag.AlignLeft)
         cot.addStretch()
 
         # ======================================
@@ -738,7 +738,7 @@ class GiaoDienXuLyXeRa(QWidget):
         )
 
         self.ma_luot_vua_thanh_toan = None
-        self.nut_xuat_phieu.hide()
+        self.nut_in_phieu.hide()
         self.thong_bao.setText(noi_dung)
 
     def huy_ket_qua_tra_cuu(self, *_):
@@ -761,7 +761,7 @@ class GiaoDienXuLyXeRa(QWidget):
         self.nut_xem_bien_ban.hide()
 
         self.ma_luot_vua_thanh_toan = None
-        self.nut_xuat_phieu.hide()
+        self.nut_in_phieu.hide()
         self.thong_bao.clear()
 
     def doi_che_do_mat_the(self, mat_the):
@@ -1061,7 +1061,7 @@ class GiaoDienXuLyXeRa(QWidget):
     # THANH TOÁN VÀ CHO XE RA
     # ==========================================
 
-    def xuat_phieu_vua_thanh_toan(self):
+    def in_phieu_vua_thanh_toan(self):
         ma_luot = self.ma_luot_vua_thanh_toan
         if not ma_luot:
             return
@@ -1069,9 +1069,9 @@ class GiaoDienXuLyXeRa(QWidget):
             luot = TraCuuLuotGuiService().lay_phieu_cong_ra(
                 self.nguoi_dung, ma_luot
             )
-            xuat_phieu_thanh_toan(self, luot)
+            in_phieu_thanh_toan(self, luot)
         except Exception as loi:
-            QMessageBox.warning(self, "Không xuất được phiếu", str(loi))
+            QMessageBox.warning(self, "Không in được phiếu", str(loi))
 
     def xac_nhan_thanh_toan(self):
 
@@ -1171,7 +1171,7 @@ class GiaoDienXuLyXeRa(QWidget):
                 thanh_cong=True,
             )
             self.ma_luot_vua_thanh_toan = ket_qua['MaLuot']
-            self.nut_xuat_phieu.show()
+            self.nut_in_phieu.show()
 
             self.o_rfid.setFocus()
 
