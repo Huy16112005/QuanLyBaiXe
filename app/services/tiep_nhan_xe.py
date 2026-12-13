@@ -1,5 +1,5 @@
 
-import re
+from app.services.bien_so import kiem_tra_bien_so
 from uuid import uuid4
 
 from sqlalchemy import text
@@ -17,23 +17,12 @@ class LoiTiepNhanXe(Exception):
     """Loi nghiep vu khi tiep nhan xe."""
 
 
-def chuan_hoa_bien_so(bien_so, ma_loai):
-    """Kiểm tra định dạng phổ thông, không xác minh đăng ký xe."""
-    bien_so = str(bien_so or "").strip().upper()
-    if not bien_so:
-        raise LoiTiepNhanXe("Chưa có biển số xe.")
-    if len(bien_so) > 20 or not re.fullmatch(r"[A-Z0-9 .-]+", bien_so):
-        raise LoiTiepNhanXe("Biển số xe chứa ký tự không hợp lệ hoặc quá dài.")
-    chuan = re.sub(r"[ .-]", "", bien_so)
-    # Xe máy: hai ký tự số đầu, sê-ri chữ hoặc chữ/số, 4–5 số cuối.
-    # Xe lớn: sê-ri một hoặc hai chữ (hỗ trợ cả định dạng cũ).
-    mau = (r"[0-9]{2}[A-Z][A-Z0-9]?[0-9]{4,5}"
-           if ma_loai == "LX01"
-           else r"[0-9]{2}[A-Z]{1,2}[0-9]{4,5}")
-    if not re.fullmatch(mau, chuan):
-        vi_du = "65B1-789.12" if ma_loai == "LX01" else "65C-123.45"
-        raise LoiTiepNhanXe(f"Biển số xe không đúng định dạng. Ví dụ: {vi_du}.")
-    return chuan
+def chuan_hoa_bien_so(bien_so, ma_loai=None):
+    """Quy tắc chung, không phân biệt loại xe."""
+    try:
+        return kiem_tra_bien_so(bien_so)
+    except ValueError as exc:
+        raise LoiTiepNhanXe(str(exc)) from exc
 
 
 class ParkingService:
