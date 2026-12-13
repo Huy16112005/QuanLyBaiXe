@@ -1,11 +1,11 @@
-"""Mẫu PDF phiếu thanh toán dùng chung cho quản lý và cổng ra."""
+"""Mẫu in phiếu thanh toán dùng chung cho quản lý và cổng ra."""
 from html import escape
-from pathlib import Path
 from datetime import datetime
 from decimal import Decimal
 from PyQt6.QtCore import QMarginsF
-from PyQt6.QtGui import QTextDocument, QPageSize, QPageLayout, QPdfWriter
-from PyQt6.QtWidgets import QFileDialog, QMessageBox
+from PyQt6.QtGui import QTextDocument, QPageSize, QPageLayout
+from PyQt6.QtWidgets import QDialog, QMessageBox
+from PyQt6.QtPrintSupport import QPrinter, QPrintDialog
 
 
 def hien_ngay(gia_tri):
@@ -35,12 +35,6 @@ def hien_thoi_luong(gio_vao, gio_ra):
 def xuat_phieu_thanh_toan(parent, luot):
     if luot.get("TrangThai") != "DaRa" or luot.get("SoTien") is None:
         return
-    ma = "".join(c if c.isalnum() else "_" for c in str(luot["MaLuot"]))
-    path, _ = QFileDialog.getSaveFileName(parent, "Xuất phiếu thanh toán", f"Phieu_thanh_toan_{ma}.pdf", "PDF (*.pdf)")
-    if not path:
-        return
-    if not path.lower().endswith(".pdf"):
-        path += ".pdf"
     try:
         tong = Decimal(str(luot["SoTien"]))
         mat = Decimal(str(luot.get("PhiMatThe") or 0))
@@ -58,16 +52,24 @@ def xuat_phieu_thanh_toan(parent, luot):
         ]
         body = "".join(f"<tr><td style='padding:4px'>{escape(str(k))}</td><td style='padding:4px'>{escape(str(v if v is not None else '—'))}</td></tr>" for k,v in rows)
         doc = QTextDocument()
-        doc.setHtml("<html><body style='font-family:Arial;font-size:10pt'><h3 align='center'>BÃI GIỮ XE QUA ĐÊM</h3><h2 align='center'>PHIẾU THANH TOÁN</h2><p align='center'>Bản trích xuất từ lịch sử giao dịch</p><hr><table width='100%' cellspacing='0'>" + body + "</table><hr><p align='center'>Cảm ơn quý khách!</p><p>Phiếu xác nhận khoản tiền đã thu, không phải hóa đơn thuế.</p></body></html>")
-        pdf = QPdfWriter(path)
-        pdf.setPageSize(QPageSize(QPageSize.PageSizeId.A5))
-        pdf.setPageMargins(QMarginsF(12,12,12,12), QPageLayout.Unit.Millimeter)
-        pdf.setResolution(144)
-        pdf.setTitle("Phiếu thanh toán gửi xe")
-        doc.print(pdf)
-        del pdf
-        if not Path(path).is_file() or not Path(path).stat().st_size:
-            raise RuntimeError("Không tạo được PDF.")
-        QMessageBox.information(parent, "Đã xuất phiếu", path)
+        doc.setHtml("<html><body style='font-family:Arial;font-size:10pt'><h3 align='center'>BÃI GIỮ XE QUA ĐÊM</h3><h2 align='center'>PHIẾU THANH TOÁN</h2><hr><table width='100%' cellspacing='0'>" + body + "</table><hr><p align='center'>Cảm ơn quý khách!</p><p>Phiếu xác nhận khoản tiền đã thu, không phải hóa đơn thuế.</p></body></html>")
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        printer.setOutputFormat(QPrinter.OutputFormat.NativeFormat)
+        printer.setPageSize(QPageSize(QPageSize.PageSizeId.A5))
+        printer.setPageMargins(QMarginsF(12, 12, 12, 12), QPageLayout.Unit.Millimeter)
+        printer.setDocName("Phiếu thanh toán gửi xe")
+        hop_thoai = QPrintDialog(printer, parent)
+        hop_thoai.setWindowTitle("In phiếu thanh toán")
+        if hop_thoai.exec() != QDialog.DialogCode.Accepted:
+            return
+        if not printer.isValid():
+            raise RuntimeError("Máy in không hợp lệ hoặc chưa được cấu hình.")
+        doc.print(printer)
+        if printer.printerState() == QPrinter.PrinterState.Error:
+            raise RuntimeError("Không gửi được phiếu đến máy in.")
     except Exception as exc:
-        QMessageBox.warning(parent, "Không xuất được phiếu", str(exc))
+        QMessageBox.warning(parent, "Không in được phiếu", str(exc))
+
+
+def in_phieu_thanh_toan(parent, luot):
+    xuat_phieu_thanh_toan(parent, luot)
