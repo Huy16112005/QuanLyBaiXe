@@ -218,7 +218,8 @@ class GiaoDienQuanLy(QWidget):
         bo_cuc_menu.setSpacing(4)
 
         for ma_muc, ten_muc, viet_tat in MENU_QUAN_LY:
-            nut = QPushButton(ten_muc)
+            # Qt dùng & cho phím tắt; && hiển thị dấu & nguyên văn.
+            nut = QPushButton(ten_muc.replace("&", "&&"))
             nut.setObjectName("nutMenu")
             nut.setCheckable(True)
             nut.setMinimumHeight(38)
@@ -295,7 +296,7 @@ class GiaoDienQuanLy(QWidget):
 
         for nut, ten, viet_tat in self.cac_nut_menu.values():
             nut.setText(
-                viet_tat if self.thu_gon else ten
+                viet_tat if self.thu_gon else ten.replace("&", "&&")
             )
 
             nut.setProperty(
