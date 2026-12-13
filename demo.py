@@ -150,18 +150,6 @@ class CuaSoDemo(QWidget):
         bo_cuc.setContentsMargins(0, 0, 0, 0)
         bo_cuc.setSpacing(0)
 
-        dau_trang = QWidget()
-        hang = QHBoxLayout(dau_trang)
-        hang.setContentsMargins(16, 12, 16, 12)
-        tieu_de = QLabel("HỆ THỐNG QUẢN LÝ BÃI GIỮ XE")
-        tieu_de.setStyleSheet("font-size: 17px; font-weight: 700;")
-        hang.addWidget(tieu_de)
-        hang.addStretch()
-        nhan_demo = QLabel("Demo")
-        nhan_demo.setStyleSheet("color: #64748B;")
-        hang.addWidget(nhan_demo)
-        bo_cuc.addWidget(dau_trang)
-
         self.tabs = QTabWidget()
         self.tabs.setObjectName("demoTabs")
         self.tabs.setDocumentMode(True)
