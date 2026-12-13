@@ -50,7 +50,8 @@ class GiaoDienTiepNhanXe(QWidget):
         self.nguoi_dung = nguoi_dung
         self.ma_tram = ma_tram
         self.dich_vu = ParkingService()
-        self.bat_camera = os.getenv("QLBX_DEMO_TAT_CAMERA") != "1"
+        self.bat_camera = (os.getenv("QLBX_BAT_CAMERA", "0") == "1"
+                           and os.getenv("QLBX_DEMO_TAT_CAMERA") != "1")
 
         self.tao_giao_dien()
         self.dat_tram(ma_tram)
@@ -280,9 +281,21 @@ class GiaoDienTiepNhanXe(QWidget):
             }
         """)
 
-        bo_cuc_hinh.addWidget(
-            self.nhan_hinh_camera, 1
-        )
+        bo_cuc_hinh.addWidget(self.nhan_hinh_camera, 1)
+        if not self.bat_camera:
+            self.nhan_hinh_camera.hide()
+            bo_cuc_hinh.setContentsMargins(9, 9, 9, 9)
+            bo_cuc_hinh.addStretch()
+            for noi_dung, style in (
+                ("◎", "color:#98A9BB;font-size:60px;background:transparent"),
+                ("CAMERA CHƯA KẾT NỐI", "color:#E2E8F0;font-size:15px;font-weight:600;background:transparent"),
+                ("Tạm thời xác nhận biển số thủ công", "color:#9CAFC3;font-size:12px;background:transparent"),
+            ):
+                nhan = QLabel(noi_dung)
+                nhan.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                nhan.setStyleSheet(style)
+                bo_cuc_hinh.addWidget(nhan)
+            bo_cuc_hinh.addStretch()
 
         bo_cuc_camera.addWidget(
             self.khung_camera, 1
@@ -925,8 +938,8 @@ class GiaoDienTiepNhanXe(QWidget):
 
         self.nhan_hinh_camera.clear()
         if not self.bat_camera:
-            self.nhan_hinh_camera.setText("CAMERA ĐÃ TẮT")
-            self.trang_thai_camera.setText("Đã tắt")
+            self.nhan_hinh_camera.setText("CAMERA CHƯA KẾT NỐI")
+            self.trang_thai_camera.setText("Chưa kết nối")
             return
         self.nhan_hinh_camera.setText(
             "CAMERA CHƯA KẾT NỐI"
