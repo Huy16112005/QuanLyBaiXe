@@ -141,7 +141,7 @@ class PhienDemo(QStackedWidget):
 class CuaSoDemo(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Hệ thống quản lý bãi giữ xe – Demo")
+        self.setWindowTitle("Hệ thống quản lý bãi giữ xe")
         self.setMinimumSize(800, 600)
         self.resize(1280, 850)
         self.cac_phien = []
