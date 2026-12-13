@@ -28,6 +28,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from app.ui.shared.bien_so import gan_chuan_hoa_bien_so
 from app.services.xu_ly_mat_the import MatTheService
 from app.services.in_bien_ban_mat_the import xuat_pdf_bien_ban
 
@@ -235,6 +236,7 @@ class GiaoDienXuLyMatThe(QWidget):
         hang_tim = QHBoxLayout()
 
         self.o_bien_so = QLineEdit()
+        gan_chuan_hoa_bien_so(self.o_bien_so)
         self.o_bien_so.setPlaceholderText(
             "Nhập biển số để tra cứu xe vào / ra"
         )
@@ -376,6 +378,7 @@ class GiaoDienXuLyMatThe(QWidget):
 
         hang_loc = QHBoxLayout()
         self.o_tim_ho_so = QLineEdit()
+        gan_chuan_hoa_bien_so(self.o_tim_ho_so)
         self.o_tim_ho_so.setPlaceholderText(
             "Tìm hồ sơ theo biển số hoặc mã biên bản..."
         )
