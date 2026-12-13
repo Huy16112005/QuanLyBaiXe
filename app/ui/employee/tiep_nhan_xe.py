@@ -77,7 +77,7 @@ class GiaoDienTiepNhanXe(QWidget):
             self.khoi_tao_luong_ai()
         else:
             self.dong_camera()
-            self.nhan_trang_thai_ai.setText("Demo: Nhập biển số thủ công")
+            self.nhan_trang_thai_ai.hide()
             self.nut_chup.setEnabled(False)
 
     def cau_hinh_quet_rfid_tu_dong(self):
@@ -124,7 +124,7 @@ class GiaoDienTiepNhanXe(QWidget):
 
         if not bien_so:
             self.o_rfid.setToolTip(
-                "Da nhan the RFID. Dang cho bien so xe."
+                "Đã nhận thẻ RFID. Đang chờ biển số xe."
             )
             return
 
@@ -299,7 +299,7 @@ class GiaoDienTiepNhanXe(QWidget):
         )
 
         self.nut_chup = PushButton(
-            "Lưu ảnh camera để kiểm thử AI"
+            "Lưu ảnh camera"
         )
         self.nut_chup.setEnabled(True)
         self.nut_chup.setMinimumHeight(38)
@@ -379,14 +379,14 @@ class GiaoDienTiepNhanXe(QWidget):
         # Bien so
         bo_cuc_thao_tac.addWidget(
             self.tao_nhan(
-                "BIỂN SỐ ĐÃ XÁC NHẬN", 12, True
+                "BIỂN SỐ XE", 12, True
             )
         )
 
         self.o_bien_so = LineEdit()
         self.o_bien_so.setMinimumHeight(45)
         self.o_bien_so.setPlaceholderText(
-            "Ví dụ: 65B-789.12"
+            "Ví dụ: 65B1-789.12"
         )
         self.o_bien_so.setClearButtonEnabled(True)
         bo_cuc_thao_tac.addWidget(self.o_bien_so)
@@ -780,12 +780,12 @@ class GiaoDienTiepNhanXe(QWidget):
 
         if thanh_cong:
             self.nhan_trang_thai_ai.setText(
-                f"Đã lưu ảnh kiểm thử: {duong_dan.name}"
+                f"Đã lưu ảnh: {duong_dan.name}"
             )
             print("ANH CAMERA:", duong_dan.resolve())
         else:
             self.nhan_trang_thai_ai.setText(
-                "Không lưu được ảnh kiểm thử."
+                "Không lưu được ảnh camera."
             )
 
     def mo_camera(self):
