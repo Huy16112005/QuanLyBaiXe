@@ -638,9 +638,15 @@ class GiaoDienTongQuan(QWidget):
             self.mo_chi_tiet
         )
 
-        # Hiển thị toàn bộ các dòng của trang hiện tại. Cuộn dọc ở trang,
-        # thay vì ép bảng vào phần chiều cao còn lại dưới các thẻ sức chứa.
-        self.bang_xe.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # Bảng vừa đủ số dòng, chỉ cuộn bên trong khi vượt chiều cao tối đa.
+        self.bang_xe.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.nhan_bang_trong = QLabel("Không có xe phù hợp.")
+        self.nhan_bang_trong.setStyleSheet(
+            "background:#FFFFFF; color:#6D839A; border:1px solid #D7E4EF;"
+            "border-radius:8px; padding:16px;"
+        )
+        self.nhan_bang_trong.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        cot.addWidget(self.nhan_bang_trong)
         cot.addWidget(self.bang_xe)
         self.cap_nhat_chieu_cao_bang()
         hang_trang = QHBoxLayout()
@@ -669,16 +675,27 @@ class GiaoDienTongQuan(QWidget):
         self.nhan_trang_thai.hide()
 
     def cap_nhat_chieu_cao_bang(self):
-        if not hasattr(self, "bang_xe"):
+        if not hasattr(self, "nhan_bang_trong"):
             return
         bang = self.bang_xe
+        co_xe = bang.rowCount() > 0
+        bang.setVisible(co_xe)
+        self.nhan_bang_trong.setVisible(not co_xe)
+        if not co_xe:
+            self.nhan_bang_trong.setText(
+                "Không có xe phù hợp với bộ lọc."
+                if self.tat_ca_xe else "Hiện không có xe đang gửi."
+            )
+            return
         header = bang.horizontalHeader()
         cao_tieu_de = max(header.height(), header.sizeHint().height())
         cao_dong = sum(bang.rowHeight(i) for i in range(bang.rowCount()))
-        du_phong = 2 * bang.frameWidth() + bang.horizontalScrollBar().sizeHint().height() + 6
+        du_phong = 2 * bang.frameWidth() + 4
+        if header.length() > bang.viewport().width():
+            du_phong += bang.horizontalScrollBar().sizeHint().height()
         cao_noi_dung = cao_tieu_de + cao_dong + du_phong
-        cao_man_hinh = max(300, self.khu_cuon.viewport().height() - 85)
-        bang.setFixedHeight(max(cao_man_hinh, cao_noi_dung))
+        cao_toi_da = max(220, self.height() - 85)
+        bang.setFixedHeight(min(cao_toi_da, cao_noi_dung))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
