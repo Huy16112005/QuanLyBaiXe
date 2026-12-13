@@ -45,11 +45,18 @@ class BieuDo(QWidget):
                 angle-=span
             p.setBrush(QColor("white"))
             p.drawEllipse(rect.adjusted(size*.25,size*.25,-size*.25,-size*.25))
+            # Chú giải trải đều theo đúng chiều cao của biểu đồ tròn.
+            row_h=size/max(1,len(self.rows))
+            swatch=min(22,max(10,row_h*.42))
+            x=size+35
+            font_size=min(16,max(10,int(row_h*.30)))
+            p.setFont(QFont("Arial",font_size))
             for i,r in enumerate(self.rows):
-                y=35+i*38
-                p.fillRect(QRectF(size+35,y,12,12),QColor(MAU[i%len(MAU)]))
+                y=rect.top()+i*row_h
+                p.fillRect(QRectF(x,y+(row_h-swatch)/2,swatch,swatch),QColor(MAU[i%len(MAU)]))
                 p.setPen(QColor("#20354D"))
-                p.drawText(QRectF(size+55,y-6,max(10,w-size-65),30),Qt.AlignmentFlag.AlignVCenter,f"{r['ten']}  {float(r['tong']/total)*100:.1f}%")
+                text_x=x+swatch+12
+                p.drawText(QRectF(text_x,y,max(10,w-text_x-12),row_h),Qt.AlignmentFlag.AlignVCenter,f"{r['ten']}  {float(r['tong']/total)*100:.1f}%")
         else:
             left,right,top,bottom=82,w-16,18,h-40
             maxv=max(float(r["tong"]) for r in self.rows)
