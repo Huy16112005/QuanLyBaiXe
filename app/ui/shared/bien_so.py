@@ -2,9 +2,9 @@
 
 
 def gan_chuan_hoa_bien_so(o_nhap):
-    """Viết hoa, bỏ dấu phân cách, giữ vị trí con trỏ khi chỉnh giữa chuỗi."""
+    """Chỉ giữ chữ cái ASCII và chữ số, viết hoa, giữ vị trí con trỏ."""
     def chuan_hoa(chuoi):
-        return "".join(c for c in chuoi.upper() if c not in " .-")
+        return "".join(c.upper() for c in chuoi if ("a" <= c <= "z" or "A" <= c <= "Z" or "0" <= c <= "9"))
 
     def khi_nhap(chuoi):
         moi = chuan_hoa(chuoi)
