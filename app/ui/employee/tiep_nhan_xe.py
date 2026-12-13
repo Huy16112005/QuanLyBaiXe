@@ -1,3 +1,4 @@
+from app.ui.shared.bien_so import gan_chuan_hoa_bien_so
 import os
 import cv2
 import time
@@ -384,9 +385,10 @@ class GiaoDienTiepNhanXe(QWidget):
         )
 
         self.o_bien_so = LineEdit()
+        gan_chuan_hoa_bien_so(self.o_bien_so)
         self.o_bien_so.setMinimumHeight(45)
         self.o_bien_so.setPlaceholderText(
-            "Ví dụ: 65B1-789.12"
+            "Ví dụ: 65B178912"
         )
         self.o_bien_so.setClearButtonEnabled(True)
         bo_cuc_thao_tac.addWidget(self.o_bien_so)
