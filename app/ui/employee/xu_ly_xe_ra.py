@@ -437,6 +437,9 @@ class GiaoDienXuLyXeRa(QWidget):
 
         # Giữ tên o_rfid để không ảnh hưởng cấu trúc cũ.
         self.o_rfid = LineEdit()
+        gan_chuan_hoa_bien_so(
+            self.o_rfid, khi_nao=lambda: self.che_do_mat_the
+        )
         self.o_rfid.setMinimumHeight(43)
 
         self.o_rfid.setPlaceholderText(
