@@ -384,6 +384,8 @@ class CheckoutService:
                     "Can xu ly su co truoc khi cho xe ra."
                 )
 
+            bien_so_ra = bien_so_ra_chuan
+
             # Thoi diem xe ra lay tu PostgreSQL
             gio_ra = session.execute(
                 text("SELECT LOCALTIMESTAMP")
@@ -786,6 +788,8 @@ class CheckoutService:
                     "Bien so khong trung khop. "
                     "Can xu ly su co rieng."
                 )
+
+            bien_so_ra = self.chuan_hoa_bien_so(bien_so_ra)
 
             gio_ra = session.execute(
                 text("SELECT LOCALTIMESTAMP")
