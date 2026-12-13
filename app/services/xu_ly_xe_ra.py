@@ -7,6 +7,7 @@ from decimal import Decimal
 from sqlalchemy import text
 
 from app.database.ket_noi import SessionLocal
+from app.services.bien_so import kiem_tra_bien_so
 from app.services.thanh_toan import PaymentService
 
 
@@ -313,10 +314,10 @@ class CheckoutService:
         if not ma_rfid:
             raise LoiXuLyXeRa("Chua co ma RFID.")
 
-        if not bien_so_ra or len(bien_so_ra) > 20:
-            raise LoiXuLyXeRa(
-                "Bien so xe ra khong hop le."
-            )
+        try:
+            bien_so_ra = kiem_tra_bien_so(bien_so_ra)
+        except ValueError as exc:
+            raise LoiXuLyXeRa(str(exc)) from exc
 
         if bien_so_nhan_dien_ra is not None:
             bien_so_nhan_dien_ra = (
@@ -712,10 +713,10 @@ class CheckoutService:
                 "Can nhap so giay dang ky xe."
             )
 
-        if not bien_so_ra or len(bien_so_ra) > 20:
-            raise LoiXuLyXeRa(
-                "Bien so xe ra khong hop le."
-            )
+        try:
+            bien_so_ra = kiem_tra_bien_so(bien_so_ra)
+        except ValueError as exc:
+            raise LoiXuLyXeRa(str(exc)) from exc
 
         try:
             tien_da_thu = Decimal(
