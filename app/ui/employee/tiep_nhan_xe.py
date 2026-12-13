@@ -21,7 +21,6 @@ from PyQt6.QtWidgets import (
 from qfluentwidgets import (
     LineEdit,
     PrimaryPushButton,
-    PushButton,
 )
 
 from sqlalchemy import text
@@ -80,7 +79,6 @@ class GiaoDienTiepNhanXe(QWidget):
         else:
             self.dong_camera()
             self.nhan_trang_thai_ai.hide()
-            self.nut_chup.setEnabled(False)
 
     def cau_hinh_quet_rfid_tu_dong(self):
         # Dau doc HID tu nhap ky tu vao o RFID.
@@ -300,15 +298,6 @@ class GiaoDienTiepNhanXe(QWidget):
             self.nhan_trang_thai_ai
         )
 
-        self.nut_chup = PushButton(
-            "Lưu ảnh camera"
-        )
-        self.nut_chup.setEnabled(True)
-        self.nut_chup.setMinimumHeight(38)
-        self.nut_chup.clicked.connect(
-            self.luu_anh_camera_kiem_thu
-        )
-        bo_cuc_camera.addWidget(self.nut_chup)
 
         # -----------------------------------------
         # BEN PHAI: THAO TAC TIEP NHAN
