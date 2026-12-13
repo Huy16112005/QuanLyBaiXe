@@ -1,13 +1,11 @@
 """Quản lý tra cứu lượt gửi và thanh toán, chỉ xem (không thu tiền)."""
 
-from html import escape
 from pathlib import Path
 from datetime import datetime
 from decimal import Decimal
 
 from PyQt6.QtCore import Qt, QDate
-from PyQt6.QtGui import QColor, QTextDocument, QPageSize, QPageLayout, QPdfWriter
-from PyQt6.QtCore import QMarginsF
+from PyQt6.QtGui import QColor
 from app.ui.manager.ca_lam_phan_cong import nut
 from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog,
@@ -18,6 +16,7 @@ from PyQt6.QtWidgets import (
 )
 
 from app.services.tra_cuu_luot_gui import TraCuuLuotGuiService
+from app.ui.shared.phieu_thanh_toan import xuat_phieu_thanh_toan
 
 
 def hien_ngay(gia_tri):
@@ -117,44 +116,7 @@ class HopThoaiLichSuLuotGui(QDialog):
         cot.addLayout(hang)
 
     def xuat_phieu(self, luot):
-        if luot.get("TrangThai") != "DaRa" or luot.get("SoTien") is None:
-            return
-        ma = "".join(c if c.isalnum() else "_" for c in str(luot["MaLuot"]))
-        path, _ = QFileDialog.getSaveFileName(self, "Xuất phiếu thanh toán", f"Phieu_thanh_toan_{ma}.pdf", "PDF (*.pdf)")
-        if not path:
-            return
-        if not path.lower().endswith(".pdf"):
-            path += ".pdf"
-        try:
-            tong = Decimal(str(luot["SoTien"]))
-            mat = Decimal(str(luot.get("PhiMatThe") or 0))
-            rows = [
-                ("Mã lượt gửi", luot["MaLuot"]),
-                ("Biển số", luot.get("BienSoVao")),
-                ("Loại xe", luot.get("TenLoai")),
-                ("Giờ vào", hien_ngay(luot.get("GioVao"))),
-                ("Giờ ra", hien_ngay(luot.get("GioRa"))),
-                ("Thời gian gửi", hien_thoi_luong(luot.get("GioVao"), luot.get("GioRa"))),
-                ("Nhân viên thu tiền", luot.get("NhanVienThu")),
-                ("Phí gửi xe", hien_tien(tong-mat)),
-                ("Phí mất thẻ", hien_tien(mat)),
-                ("TỔNG TIỀN ĐÃ THANH TOÁN", hien_tien(tong)),
-            ]
-            body = "".join(f"<tr><td style='padding:4px'>{escape(str(k))}</td><td style='padding:4px'>{escape(str(v if v is not None else '—'))}</td></tr>" for k,v in rows)
-            doc = QTextDocument()
-            doc.setHtml("<html><body style='font-family:Arial;font-size:10pt'><h3 align='center'>BÃI GIỮ XE QUA ĐÊM</h3><h2 align='center'>PHIẾU THANH TOÁN</h2><p align='center'>Bản trích xuất từ lịch sử giao dịch</p><hr><table width='100%' cellspacing='0'>" + body + "</table><hr><p align='center'>Cảm ơn quý khách!</p><p>Phiếu xác nhận khoản tiền đã thu, không phải hóa đơn thuế.</p></body></html>")
-            pdf = QPdfWriter(path)
-            pdf.setPageSize(QPageSize(QPageSize.PageSizeId.A5))
-            pdf.setPageMargins(QMarginsF(12,12,12,12), QPageLayout.Unit.Millimeter)
-            pdf.setResolution(144)
-            pdf.setTitle("Phiếu thanh toán gửi xe")
-            doc.print(pdf)
-            del pdf
-            if not Path(path).is_file() or not Path(path).stat().st_size:
-                raise RuntimeError("Không tạo được PDF.")
-            QMessageBox.information(self, "Đã xuất phiếu", path)
-        except Exception as exc:
-            QMessageBox.warning(self, "Không xuất được phiếu", str(exc))
+        xuat_phieu_thanh_toan(self, luot)
 
 
 class GiaoDienLuotGuiThanhToan(QWidget):
