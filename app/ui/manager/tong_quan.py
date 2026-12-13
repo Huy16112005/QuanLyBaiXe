@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
     QHeaderView,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -412,10 +413,19 @@ class GiaoDienTongQuan(QWidget):
         )
 
     def tao_giao_dien(self):
-        # LAYOUT GỐC
-        cot = QVBoxLayout(self)
+        # Cuộn toàn bộ nội dung Tổng quan, không cuộn thanh menu quản lý.
+        goc = QVBoxLayout(self)
+        goc.setContentsMargins(0, 0, 0, 0)
+        self.khu_cuon = QScrollArea(self)
+        self.khu_cuon.setWidgetResizable(True)
+        self.khu_cuon.setFrameShape(QFrame.Shape.NoFrame)
+        goc.addWidget(self.khu_cuon)
+        noi_dung = QWidget()
+        self.khu_cuon.setWidget(noi_dung)
+        cot = QVBoxLayout(noi_dung)
         cot.setContentsMargins(12, 12, 12, 8)
         cot.setSpacing(13)
+        cot.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         # ===== TIÊU ĐỀ =====
         dau = QHBoxLayout()
@@ -628,8 +638,11 @@ class GiaoDienTongQuan(QWidget):
             self.mo_chi_tiet
         )
 
-        # "cot" vẫn là QVBoxLayout nên không còn lỗi addWidget.
-        cot.addWidget(self.bang_xe, 1)
+        # Hiển thị toàn bộ các dòng của trang hiện tại. Cuộn dọc ở trang,
+        # thay vì ép bảng vào phần chiều cao còn lại dưới các thẻ sức chứa.
+        self.bang_xe.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        cot.addWidget(self.bang_xe)
+        self.cap_nhat_chieu_cao_bang()
         hang_trang = QHBoxLayout()
         self.nhan_so_trang = QLabel("Hiển thị 0–0 / 0 xe")
         hang_trang.addWidget(self.nhan_so_trang)
@@ -654,6 +667,22 @@ class GiaoDienTongQuan(QWidget):
 
         cot.addWidget(self.nhan_trang_thai)
         self.nhan_trang_thai.hide()
+
+    def cap_nhat_chieu_cao_bang(self):
+        if not hasattr(self, "bang_xe"):
+            return
+        bang = self.bang_xe
+        header = bang.horizontalHeader()
+        cao_tieu_de = max(header.height(), header.sizeHint().height())
+        cao_dong = sum(bang.rowHeight(i) for i in range(bang.rowCount()))
+        du_phong = 2 * bang.frameWidth() + bang.horizontalScrollBar().sizeHint().height() + 6
+        cao_noi_dung = cao_tieu_de + cao_dong + du_phong
+        cao_man_hinh = max(300, self.khu_cuon.viewport().height() - 85)
+        bang.setFixedHeight(max(cao_man_hinh, cao_noi_dung))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.cap_nhat_chieu_cao_bang()
 
     def lay_gio_hien_tai(self):
         if (
@@ -780,6 +809,7 @@ class GiaoDienTongQuan(QWidget):
         self.bang_xe.setRowCount(
             len(self.xe_hien_thi)
         )
+        self.cap_nhat_chieu_cao_bang()
 
         gio_hien_tai = self.lay_gio_hien_tai()
 
