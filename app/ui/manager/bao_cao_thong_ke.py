@@ -121,7 +121,7 @@ class GiaoDienThongKeDoanhThu(QWidget):
         bo.addWidget(self.ky)
         grid=QGridLayout()
         self.nhan={}
-        for i,(k,t) in enumerate([("tong","TỔNG DOANH THU"),("luot","LƯỢT ĐÃ THANH TOÁN"),("gui","DOANH THU GỬI XE"),("mat","PHÍ MẤT THẺ")]):
+        for i,(k,t) in enumerate([("tong","TỔNG DOANH THU"),("luot","LƯỢT ĐÃ THANH TOÁN"),("gui","DOANH THU GỬI XE"),("mat","PHÍ MẤT THẺ"),("boi_thuong","CHI PHÍ BỒI THƯỜNG"),("con_lai","CÒN LẠI SAU BỒI THƯỜNG")]):
             card=QFrame()
             card.setStyleSheet("QFrame {background:white;border:1px solid #DCE6EB;border-radius:8px;} QLabel {border:0;}")
             box=QVBoxLayout(card)
@@ -129,11 +129,15 @@ class GiaoDienThongKeDoanhThu(QWidget):
             label.setStyleSheet("color:#647F99;font-weight:600")
             box.addWidget(label)
             value=QLabel("—")
-            value.setStyleSheet("font-size:22px;font-weight:700;color:#008A95")
+            value.setStyleSheet("font-size:22px;font-weight:700;color:" + ("#C0392B" if k=="boi_thuong" else "#008A95"))
             box.addWidget(value)
             self.nhan[k]=value
             grid.addWidget(card,i//2,i%2)
         bo.addLayout(grid)
+        ghi_chu=QLabel("Bồi thường tính theo ngày lập biên bản; số tiền còn lại chưa trừ lương và các chi phí vận hành khác.")
+        ghi_chu.setWordWrap(True)
+        ghi_chu.setStyleSheet("color:#647F99;font-size:12px")
+        bo.addWidget(ghi_chu)
         self.title_bar=QLabel("DOANH THU THEO THỜI GIAN")
         bo.addWidget(self.title_bar)
         self.bar=BieuDo()
@@ -176,9 +180,10 @@ class GiaoDienThongKeDoanhThu(QWidget):
             QMessageBox.warning(self,"Không thống kê được",str(e))
             return
         d=self.du_lieu
-        self.ky.setText(f"Kỳ thống kê: {tu:%d/%m/%Y} – {den:%d/%m/%Y} | Theo thời điểm thanh toán")
+        self.ky.setText(f"Kỳ thống kê: {tu:%d/%m/%Y} – {den:%d/%m/%Y} | Doanh thu theo thời điểm thanh toán")
         for key,label in self.nhan.items():
             label.setText(str(d["tong"][key]) if key=="luot" else tien(d["tong"][key]))
+        self.nhan["con_lai"].setStyleSheet("font-size:22px;font-weight:700;color:" + ("#C0392B" if d["tong"]["con_lai"]<0 else "#008A95"))
         self.bar.cap_nhat(d["thoi_gian"])
         self.pie.cap_nhat(d["loai_xe"])
         self.bang.setRowCount(len(d["loai_xe"])+1)
@@ -207,18 +212,27 @@ class GiaoDienThongKeDoanhThu(QWidget):
                 ws=wb.active if i==0 else wb.create_sheet()
                 ws.title=name
                 ws.append([f"Kỳ: {d['tu']:%d/%m/%Y} – {d['den']:%d/%m/%Y}"])
-                ws.append(["Nội dung","Lượt đã thanh toán","Phí gửi xe (VNĐ)","Phí mất thẻ (VNĐ)","Tổng doanh thu (VNĐ)"])
+                headers=["Nội dung","Lượt đã thanh toán","Phí gửi xe (VNĐ)","Phí mất thẻ (VNĐ)","Tổng doanh thu (VNĐ)"]
+                if i==0:
+                    headers.extend(["Chi phí bồi thường (VNĐ)","Còn lại sau bồi thường (VNĐ)"])
+                ws.append(headers)
                 for r in rows:
-                    ws.append([r["ten"],r["luot"],r["gui"],r["mat"],r["tong"]])
-                    for col in (3,4,5):
+                    values=[r["ten"],r["luot"],r["gui"],r["mat"],r["tong"]]
+                    if i==0:
+                        values.extend([r["boi_thuong"],r["con_lai"]])
+                    ws.append(values)
+                    for col in range(3,len(values)+1):
                         ws.cell(ws.max_row,col).number_format="#,##0"
                 for c in ws[2]:
                     c.fill=PatternFill("solid",fgColor="008A95")
                     c.font=Font(bold=True,color="FFFFFF")
-                for j,w in enumerate([38,24,25,25,27],1):
+                for j,w in enumerate([38,24,25,25,27]+([32,36] if i==0 else []),1):
                     ws.column_dimensions[get_column_letter(j)].width=w
                 ws.freeze_panes="B3"
-                ws.auto_filter.ref=f"A2:E{ws.max_row}"
+                ws.auto_filter.ref=f"A2:{get_column_letter(len(headers))}{ws.max_row}"
+                if i==0:
+                    ws.append([])
+                    ws.append(["Bồi thường theo ngày lập biên bản. Số tiền còn lại chưa trừ lương và chi phí vận hành khác."])
             wb.save(path)
             QMessageBox.information(self,"Đã xuất Excel",path)
         except Exception as e:
