@@ -20,6 +20,8 @@ class BieuDo(QWidget):
         self.setMinimumHeight(240)
     def cap_nhat(self, rows):
         self.rows=rows
+        if not self.tron:
+            self.setMinimumWidth(max(300,32+36*len(rows)))
         self.update()
     def paintEvent(self, event):
         p=QPainter(self)
@@ -58,22 +60,48 @@ class BieuDo(QWidget):
                 text_x=x+swatch+12
                 p.drawText(QRectF(text_x,y,max(10,w-text_x-12),row_h),Qt.AlignmentFlag.AlignVCenter,f"{r['ten']}  {float(r['tong']/total)*100:.1f}%")
         else:
-            left,right,top,bottom=82,w-16,18,h-40
+            left,right=16,w-16
+            dx=(right-left)/len(self.rows)
             maxv=max(float(r["tong"]) for r in self.rows)
+            p.setFont(QFont("Arial",10))
+            fm=p.fontMetrics()
+            nhan_tien=[tien(r["tong"]) if r["tong"]>0 else "" for r in self.rows]
+            rong_tien=max((fm.horizontalAdvance(t) for t in nhan_tien),default=0)
+            xoay_tien=rong_tien+8>dx
+            xoay_ngay=any(fm.horizontalAdvance(r["ten"])+4>dx for r in self.rows)
+            top=(rong_tien if xoay_tien else fm.height())+16
+            bottom=h-(max((fm.horizontalAdvance(r["ten"]) for r in self.rows),default=0)+16 if xoay_ngay else 32)
+            bottom=max(top+30,bottom)
+            # Giu cac duong luoi, bo so tien tren truc doc.
             for i in range(5):
                 y=bottom-(bottom-top)*i/4
                 p.setPen(QPen(QColor("#DFE8ED")))
                 p.drawLine(int(left),int(y),int(right),int(y))
-                p.setPen(QColor("#536D82"))
-                p.drawText(QRectF(0,y-10,left-7,20),Qt.AlignmentFlag.AlignRight|Qt.AlignmentFlag.AlignVCenter,f"{maxv*i/4/1e6:.2f} tr")
-            dx=(right-left)/len(self.rows)
-            step=max(1,(len(self.rows)+11)//12)
             for i,r in enumerate(self.rows):
-                bh=(bottom-top)*float(r["tong"])/maxv
+                bh=(bottom-top)*max(0,float(r["tong"]))/maxv
                 x=left+i*dx
+                tam=x+dx/2
                 p.fillRect(QRectF(x+dx*.16,bottom-bh,dx*.68,bh),QColor("#008A95"))
-                if i%step==0:
-                    p.drawText(QRectF(x-16,bottom+5,dx+32,25),Qt.AlignmentFlag.AlignCenter,r["ten"])
+                p.setPen(QColor("#20354D"))
+                nhan=nhan_tien[i]
+                if nhan:
+                    if xoay_tien:
+                        p.save()
+                        p.translate(tam,bottom-bh-5)
+                        p.rotate(-90)
+                        p.drawText(QRectF(0,-fm.height()/2,rong_tien+4,fm.height()),Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignVCenter,nhan)
+                        p.restore()
+                    else:
+                        p.drawText(QRectF(x,bottom-bh-fm.height()-4,dx,fm.height()),Qt.AlignmentFlag.AlignCenter,nhan)
+                p.setPen(QColor("#536D82"))
+                if xoay_ngay:
+                    p.save()
+                    p.translate(tam,bottom+6)
+                    p.rotate(90)
+                    p.drawText(QRectF(0,-fm.height()/2,max(10,h-bottom-6),fm.height()),Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignVCenter,r["ten"])
+                    p.restore()
+                else:
+                    p.drawText(QRectF(x,bottom+5,dx,25),Qt.AlignmentFlag.AlignCenter,r["ten"])
         p.end()
 
 class BieuDoChiPhi(QWidget):
@@ -211,7 +239,14 @@ class GiaoDienThongKeDoanhThu(QWidget):
         self.title_bar.setStyleSheet(style_muc)
         bo.addWidget(self.title_bar)
         self.bar=BieuDo()
-        bo.addWidget(self.bar)
+        self.bar.setMinimumHeight(310)
+        cuon_bieu_do=QScrollArea()
+        cuon_bieu_do.setWidgetResizable(True)
+        cuon_bieu_do.setFrameShape(QFrame.Shape.NoFrame)
+        cuon_bieu_do.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        cuon_bieu_do.setFixedHeight(335)
+        cuon_bieu_do.setWidget(self.bar)
+        bo.addWidget(cuon_bieu_do)
         tieu_de_loai=QLabel("DOANH THU THEO LOẠI XE")
         tieu_de_loai.setStyleSheet(style_muc)
         bo.addWidget(tieu_de_loai)
