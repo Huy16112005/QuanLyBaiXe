@@ -6,3 +6,7 @@ __pycache__/
 .vscode/
 # Ho so bien ban, khong dua len GitHub
 /data/
+
+# Ket qua nhan dien va cache cuc bo
+/runs/
+.pytest_cache/
