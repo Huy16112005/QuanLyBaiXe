@@ -124,3 +124,36 @@ class TraCuuLuotGuiService:
             tham_so["bo"] = (trang-1)*self.GIOI_HAN
             rows = [dict(d) for d in session.execute(text(sql+" LIMIT :gioi_han OFFSET :bo"), tham_so).mappings()]
             return {"danh_sach": rows, "trang": trang, "tong_trang": tong_trang, **dict(dem)}
+
+    def lay_phieu_cong_ra(self, nguoi_dung, ma_luot):
+        """Chỉ đọc lượt đã thanh toán của chính nhân viên thu tiền."""
+        nguoi_dung = nguoi_dung or {}
+        if nguoi_dung.get("VaiTro") != "NhanVien" or not ma_luot:
+            raise LoiTraCuuLuotGui("Không có lượt thanh toán hợp lệ.")
+        with SessionLocal() as session:
+            row = session.execute(text('''
+                SELECT lg."MaLuot", lg."BienSoVao", lx."TenLoai",
+                       lg."GioVao", lg."GioRa", lg."TrangThai", lg."SoTien",
+                       nv."HoTen" AS "NhanVienThu",
+                       COALESCE(bb."PhiMatThe", 0) AS "PhiMatThe"
+                FROM "LUOT_GUI" lg
+                JOIN "LOAI_XE" lx ON lx."MaLoai" = lg."MaLoai"
+                JOIN "NHAN_VIEN" nv ON nv."MaNV" = lg."MaNVThu"
+                JOIN "TAI_KHOAN" tk ON tk."MaNV" = nv."MaNV"
+                LEFT JOIN "BIEN_BAN_MAT_THE" bb ON bb."MaLuot" = lg."MaLuot"
+                WHERE lg."MaLuot" = :ma_luot
+                  AND lg."TrangThai" = 'DaRa'
+                  AND lg."GioRa" IS NOT NULL
+                  AND lg."SoTien" IS NOT NULL
+                  AND tk."MaTK" = :ma_tk AND nv."MaNV" = :ma_nv
+                  AND tk."VaiTro" = 'NhanVien'
+                  AND tk."TrangThai" = 'HoatDong'
+                  AND nv."TrangThaiLamViec" = 'DangLam'
+            '''), {
+                "ma_luot": ma_luot,
+                "ma_tk": nguoi_dung.get("MaTK"),
+                "ma_nv": nguoi_dung.get("MaNV"),
+            }).mappings().one_or_none()
+        if row is None:
+            raise LoiTraCuuLuotGui("Không tìm thấy lượt đã thanh toán của nhân viên này.")
+        return dict(row)
