@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
 )
 
 from app.services.tra_cuu_luot_gui import TraCuuLuotGuiService
-from app.ui.shared.phieu_thanh_toan import xuat_phieu_thanh_toan
+from app.ui.shared.phieu_thanh_toan import in_phieu_thanh_toan
 
 
 def hien_ngay(gia_tri):
@@ -109,14 +109,14 @@ class HopThoaiLichSuLuotGui(QDialog):
         hang = QHBoxLayout()
         hang.addStretch()
         if luot.get("TrangThai") == "DaRa" and luot.get("SoTien") is not None:
-            in_phieu = nut("Xuất phiếu thanh toán", chinh=True)
-            in_phieu.clicked.connect(lambda: self.xuat_phieu(luot))
+            in_phieu = nut("In phiếu thanh toán", chinh=True)
+            in_phieu.clicked.connect(lambda: self.in_phieu(luot))
             hang.addWidget(in_phieu)
         hang.addWidget(nut_dong)
         cot.addLayout(hang)
 
-    def xuat_phieu(self, luot):
-        xuat_phieu_thanh_toan(self, luot)
+    def in_phieu(self, luot):
+        in_phieu_thanh_toan(self, luot)
 
 
 class GiaoDienLuotGuiThanhToan(QWidget):
