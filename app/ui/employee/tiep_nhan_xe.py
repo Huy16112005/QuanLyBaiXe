@@ -13,7 +13,8 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QBoxLayout,
     QScrollArea,
-    QComboBox,
+    QButtonGroup,
+    QPushButton,
     QSizePolicy,
 )
 
@@ -326,6 +327,7 @@ class GiaoDienTiepNhanXe(QWidget):
 
         # Dong hien thi loai xe va suc chua
         hang_thong_ke = QHBoxLayout()
+        self.hang_thong_ke = hang_thong_ke
         hang_thong_ke.setSpacing(12)
 
         cot_loai = QVBoxLayout()
@@ -334,12 +336,49 @@ class GiaoDienTiepNhanXe(QWidget):
             self.tao_nhan("LOẠI XE", 11, True)
         )
 
-        self.o_loai_xe = QComboBox()
-        self.o_loai_xe.setMinimumHeight(36)
-        self.o_loai_xe.currentIndexChanged.connect(
-            self.lam_moi_cho_trong
-        )
-        cot_loai.addWidget(self.o_loai_xe)
+        # V2: chọn trực tiếp loại xe bằng một lần bấm.
+        self.khung_loai_xe = QFrame()
+        self.khung_loai_xe.setObjectName("khungLoaiXe")
+        self.khung_loai_xe.setStyleSheet("""
+            QFrame#khungLoaiXe {
+                background: #F1F3F5;
+                border: none;
+                border-radius: 12px;
+            }
+            QPushButton#nutLoaiXe {
+                background: transparent;
+                border: none;
+                border-radius: 10px;
+                padding: 8px 4px;
+                color: #657385;
+                font-size: 13px;
+            }
+            QPushButton#nutLoaiXe:checked {
+                background: white;
+                color: #19384B;
+                font-weight: 700;
+            }
+            QPushButton#nutLoaiXe:hover:!checked {
+                background: #E5EBEF;
+            }
+        """)
+        hang_loai = QHBoxLayout(self.khung_loai_xe)
+        hang_loai.setContentsMargins(4, 4, 4, 4)
+        hang_loai.setSpacing(4)
+        self.nhom_loai_xe = QButtonGroup(self)
+        self.nhom_loai_xe.setExclusive(True)
+        self.cac_nut_loai = {}
+        for ma in LOAI_THEO_TRAM["V2"]:
+            nut = QPushButton(TEN_LOAI_XE[ma])
+            nut.setObjectName("nutLoaiXe")
+            nut.setCheckable(True)
+            nut.setMinimumHeight(36)
+            nut.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.nhom_loai_xe.addButton(nut)
+            self.cac_nut_loai[ma] = nut
+            nut.clicked.connect(lambda checked, m=ma: self.chon_loai_xe(m))
+            hang_loai.addWidget(nut, 1)
+        cot_loai.addWidget(self.khung_loai_xe)
 
         self.loai_xe_v1 = self.tao_nhan(
             "Xe máy", 16, True
@@ -456,25 +495,13 @@ class GiaoDienTiepNhanXe(QWidget):
 
         self.ma_tram = ma_tram
 
-        self.o_loai_xe.blockSignals(True)
-        self.o_loai_xe.clear()
-
-        for ma_loai in LOAI_THEO_TRAM[ma_tram]:
-            self.o_loai_xe.addItem(
-                TEN_LOAI_XE[ma_loai],
-                ma_loai,
-            )
-
-        self.o_loai_xe.blockSignals(False)
-
+        self.ma_loai_xe = LOAI_THEO_TRAM[ma_tram][0]
         la_xe_may = ma_tram == "V1"
-
-        self.o_loai_xe.setVisible(
-            not la_xe_may
-        )
-        self.loai_xe_v1.setVisible(
-            la_xe_may
-        )
+        self.khung_loai_xe.setVisible(not la_xe_may)
+        self.loai_xe_v1.setVisible(la_xe_may)
+        self.hang_thong_ke.setStretch(0, 3 if la_xe_may else 5)
+        if not la_xe_may:
+            self.cac_nut_loai[self.ma_loai_xe].setChecked(True)
 
         self.o_rfid.clear()
         self.o_bien_so.clear()
@@ -483,8 +510,20 @@ class GiaoDienTiepNhanXe(QWidget):
         self.lam_moi_cho_trong()
         self.o_rfid.setFocus()
 
+    def chon_loai_xe(self, ma_loai):
+        if ma_loai not in LOAI_THEO_TRAM[self.ma_tram]:
+            return
+        self.ma_loai_xe = ma_loai
+        self.cac_nut_loai[ma_loai].setChecked(True)
+        self.lam_moi_cho_trong()
+        # Sau khi chọn loại xe, sẵn sàng nhập biển hoặc quét RFID.
+        if self.o_bien_so.text().strip():
+            self.o_rfid.setFocus()
+        else:
+            self.o_bien_so.setFocus()
+
     def lam_moi_cho_trong(self, *_):
-        ma_loai = self.o_loai_xe.currentData()
+        ma_loai = self.ma_loai_xe
 
         if not ma_loai:
             return
@@ -538,7 +577,7 @@ class GiaoDienTiepNhanXe(QWidget):
             )
 
     def tiep_nhan_xe(self):
-        ma_loai = self.o_loai_xe.currentData()
+        ma_loai = self.ma_loai_xe
         ma_rfid = self.o_rfid.text().strip()
         bien_so = self.o_bien_so.text().strip().upper()
 
