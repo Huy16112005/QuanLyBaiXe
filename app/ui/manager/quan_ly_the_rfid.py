@@ -388,11 +388,6 @@ class GiaoDienQuanLyTheRFID(QWidget):
         self.trang_hien_tai = 1
         self.tong_trang = 1
         self.bo_loc = ("", "")
-        try:
-            self.che_do_test = bool(self.service.la_csdl_thu_nghiem())
-        except Exception:
-            # Khong mo tinh nang test neu khong xac minh duoc CSDL.
-            self.che_do_test = False
         self.tao_giao_dien()
         self.lam_moi()
 
@@ -469,14 +464,6 @@ class GiaoDienQuanLyTheRFID(QWidget):
         self.nut_khoa = tao_nut("Khóa thẻ", "canh_bao")
         self.nut_khoa.clicked.connect(self.doi_trang_thai)
         hang_nut.addWidget(self.nut_khoa)
-        self.nut_khoi_phuc_test = tao_nut("Khôi phục thẻ (test)")
-        self.nut_khoi_phuc_test.setToolTip(
-            "Chỉ trên CSDL thử nghiệm: chuyển thẻ Đã mất thành Có sẵn. "
-            "Không xóa biên bản hoặc lịch sử sử dụng."
-        )
-        self.nut_khoi_phuc_test.clicked.connect(self.khoi_phuc_the_mat_test)
-        self.nut_khoi_phuc_test.setVisible(self.che_do_test)
-        hang_nut.addWidget(self.nut_khoi_phuc_test)
         self.nut_lich_su = tao_nut("Lịch sử sử dụng")
         self.nut_lich_su.clicked.connect(self.xem_lich_su)
         hang_nut.addWidget(self.nut_lich_su)
@@ -560,9 +547,6 @@ class GiaoDienQuanLyTheRFID(QWidget):
         trang_thai = the.get("TrangThai") if the else ""
         self.nut_khoa.setEnabled(trang_thai in ("Trong", "BiKhoa"))
         self.nut_khoa.setText("Mở khóa" if trang_thai == "BiKhoa" else "Khóa thẻ")
-        self.nut_khoi_phuc_test.setEnabled(
-            self.che_do_test and trang_thai == "Mat"
-        )
         self.nut_lich_su.setEnabled(the is not None)
 
     def them_the(self):
@@ -599,39 +583,6 @@ class GiaoDienQuanLyTheRFID(QWidget):
             QMessageBox.warning(self, "Không đổi được trạng thái", str(exc))
             self.lam_moi()
 
-
-    def khoi_phuc_the_mat_test(self):
-        """Khôi phục thẻ mất cho kiểm thử, không thay đổi hồ sơ đã lập."""
-        the = self.the_duoc_chon()
-        if not self.che_do_test or not the or the.get("TrangThai") != "Mat":
-            return
-
-        if QMessageBox.question(
-            self,
-            "Xác nhận khôi phục thẻ (test)",
-            f"Khôi phục thẻ RFID {the['MaRFID']} từ Đã mất về Có sẵn?\n\n"
-            "Chỉ thực hiện trên CSDL thử nghiệm. Lịch sử sử dụng và "
-            "biên bản mất thẻ đã lưu sẽ được giữ nguyên.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        ) != QMessageBox.StandardButton.Yes:
-            return
-
-        try:
-            self.service.khoi_phuc_the_mat_de_test(the["MaThe"])
-        except Exception as exc:
-            QMessageBox.warning(
-                self, "Không thể khôi phục thẻ", str(exc)
-            )
-            self.lam_moi()
-            return
-
-        self.lam_moi()
-        QMessageBox.information(
-            self, "Đã khôi phục thẻ (test)",
-            f"Thẻ {the['MaRFID']} đã chuyển về Có sẵn. "
-            "Lịch sử mất thẻ không bị xóa.",
-        )
 
     def xem_lich_su(self, *_):
         the = self.the_duoc_chon()
